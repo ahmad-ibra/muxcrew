@@ -34,7 +34,7 @@ To track agent states, register MuxCrew with both interactive CLIs. Using the bi
 
 Use a current Claude Code and Codex CLI with command-hook support. Review and trust the hooks in the clients when prompted (`/hooks` in Codex). Start using them in new agent sessions, or resume an existing conversation when convenient. The installer preserves other tools’ entries in Claude’s `settings.json` and Codex’s `hooks.json`. It honors `CLAUDE_CONFIG_DIR` and `CODEX_HOME`.
 
-Tool approval and question events set **Needs input**. A stop event means **Finished** for the current turn. A new prompt sets **Working** again. MuxCrew lists agents that are already running without hooks as **Tracking** until their first hook event. A pane is listed when its foreground process is named `claude`, `claude-code`, `codex`, or `codex-cli`; an agent started through a wrapper that reports another process name, such as `node`, is not listed. A pane running several background jobs is represented by its foreground agent.
+Tool approval and question events set **Needs input**. A stop event means **Finished** for the current turn. A new prompt sets **Working** again. A newly started session, an interrupted turn, or a turn that stops on an error shows **Idle**. MuxCrew lists agents that are already running without hooks as **Tracking** until their first hook event. A pane is listed when its foreground process is named `claude`, `claude-code`, `codex`, or `codex-cli`; an agent started through a wrapper that reports another process name, such as `node`, is not listed. A pane running several background jobs is represented by its foreground agent.
 
 On macOS, allow notifications for **Script Editor** if prompted. The system notification uses the default sound for input and **Pop** for a finished turn. On macOS and Linux, tmux also displays alerts in attached clients.
 
@@ -49,6 +49,7 @@ On macOS, allow notifications for **Script Editor** if prompted. The system noti
 | q / Escape | Close the picker |
 
 From a shell, `muxcrew list` prints each window name, agent, state, and tmux target (use the binary path if it is outside PATH). Outside the picker, ordinary tmux prefix + number bindings still select windows.
+
 ### Remove
 
 Run `muxcrew hooks remove` using the installed binary, remove the plugin line from your tmux configuration, and unbind the picker with `tmux unbind-key g`. You can then delete the plugin checkout and binary. Your agent sessions continue running.
