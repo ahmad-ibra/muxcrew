@@ -98,6 +98,7 @@ func record(agent string, r io.Reader) error {
 			}
 			redraw = next.State != p.State || next.Seen != p.Seen || next.Until != p.Until
 			if alert {
+				p.attention = next
 				notice = &p
 			}
 			break
@@ -123,6 +124,9 @@ func (srv server) notify(p Pane, state string) {
 		sound := "default"
 		if state == "Finished" {
 			sound = "Pop"
+		}
+		if srv.clickableNotification(p, state, sound) {
+			return
 		}
 		// Pass titles as argv so user window names never become AppleScript source.
 		_, _ = cmd("osascript", "-e", "on run argv", "-e", "display notification (item 2 of argv) with title (item 1 of argv) sound name (item 3 of argv)", "-e", "end run", "--", title, state, sound)

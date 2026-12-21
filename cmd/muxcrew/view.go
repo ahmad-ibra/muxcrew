@@ -55,15 +55,21 @@ func (v *view) refresh() {
 		return
 	}
 	v.rows = rows
-	v.selected = 0
-	for i, p := range rows {
-		if p.ID == selected {
+	if !v.selectPane(selected) {
+		v.selected = 0
+		v.resetPreview()
+	}
+}
+func (v *view) selectPane(id string) bool {
+	for i, p := range v.rows {
+		if p.ID == id {
 			v.selected = i
-			return
+			return true
 		}
 	}
-	v.resetPreview()
+	return false
 }
+
 func (v *view) draw() {
 	s := v.screen
 	s.Clear()
@@ -176,7 +182,17 @@ func dashboard(client string) error {
 	if client == "" {
 		client, _ = tm("display-message", "-p", "#{client_name}")
 	}
-	session, _ := tm("display-message", "-p", "-c", client, "#{client_session}")
+	// Query the invoking client explicitly: the popup environment may be
+	// inherited from another pane or another client on this server.
+	var session, activePane string
+	clients, _ := tm("list-clients", "-F", "#{client_name}\t#{pane_id}\t#{session_name}")
+	for _, line := range strings.Split(clients, "\n") {
+		f := strings.SplitN(line, "\t", 3)
+		if len(f) == 3 && f[0] == client {
+			activePane, session = f[1], f[2]
+			break
+		}
+	}
 	screen, err := tcell.NewScreen()
 	if err != nil {
 		return err
@@ -187,6 +203,7 @@ func dashboard(client string) error {
 	defer screen.Fini()
 	v := view{screen: screen, client: client, session: session}
 	v.refresh()
+	v.selectPane(activePane)
 	v.draw()
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
@@ -325,13 +342,11 @@ func dashboard(client string) error {
 	}
 }
 func (v *view) jump(p Pane) error {
-	if _, err := tm("switch-client", "-c", v.client, "-t", "="+p.Session); err != nil {
-		return err
-	}
-	if _, err := tm("select-window", "-t", "="+p.Session+":"+p.Index); err != nil {
-		return err
-	}
-	_, err := tm("select-pane", "-t", p.ID)
+	return server("").jump(v.client, p)
+}
+
+func (s server) jump(client string, p Pane) error {
+	_, err := s.run("switch-client", "-c", client, "-t", p.SessionID, ";", "select-window", "-t", p.SessionID+":"+p.WindowID, ";", "select-pane", "-t", p.ID)
 	return err
 }
 

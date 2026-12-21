@@ -13,7 +13,7 @@ import (
 )
 
 type Pane struct {
-	ID, WindowID, Session, Index, Number, Window string
+	ID, WindowID, SessionID, Session, Index, Number, Window string
 	attention
 	Title string
 }
@@ -28,7 +28,10 @@ func cmd(name string, args ...string) (string, error) {
 	}
 	return strings.TrimSuffix(string(b), "\n"), nil
 }
-func tm(args ...string) (string, error) { return cmd("tmux", args...) }
+
+// Noninteractive GUI callbacks can start in the C locale. Without -u tmux
+// replaces tabs in our machine-readable formats with underscores.
+func tm(args ...string) (string, error) { return cmd("tmux", append([]string{"-u"}, args...)...) }
 
 // A hook may be running in a daemon started outside the target tmux server.
 type server string
@@ -129,7 +132,7 @@ func (s server) panes() ([]Pane, error) {
 			continue
 		}
 		seen[f[0]] = true
-		rows = append(rows, Pane{ID: f[0], Session: f[2], Index: f[3], Number: f[4], Title: f[8], WindowID: f[9], Window: clean(f[10]), attention: readAttention(f[7], a, pid, f[8])})
+		rows = append(rows, Pane{ID: f[0], SessionID: f[1], Session: f[2], Index: f[3], Number: f[4], Title: f[8], WindowID: f[9], Window: clean(f[10]), attention: readAttention(f[7], a, pid, f[8])})
 	}
 	sort.SliceStable(rows, func(i, j int) bool { return rank(rows[i].State) < rank(rows[j].State) })
 	return rows, nil
