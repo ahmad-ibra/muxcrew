@@ -183,6 +183,16 @@ func TestHooksPreserveOtherTools(t *testing.T) {
 	if !strings.Contains(string(data), "other-tool") || !strings.Contains(string(data), "\"dark\"") || strings.Contains(string(data), "muxcrew-managed") {
 		t.Fatalf("unexpected remaining hooks: %s", data)
 	}
+	// Contract: remove undoes install, so a file install created is gone again.
+	fresh := filepath.Join(t.TempDir(), "hooks.json")
+	for _, install := range []bool{true, false} {
+		if err := editHooks(fresh, "codex", install); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := os.Stat(fresh); !os.IsNotExist(err) {
+		t.Fatalf("hooks file left after removal: %v", err)
+	}
 	if err := os.WriteFile(path, []byte("broken"), 0600); err != nil {
 		t.Fatal(err)
 	}

@@ -148,6 +148,8 @@ func configureHooks(install bool) error {
 }
 func editHooks(path, agent string, install bool) error {
 	// Keep symlink-managed dotfiles linked to their original destination.
+	info, _ := os.Lstat(path)
+	link := info != nil && info.Mode()&os.ModeSymlink != 0
 	if resolved, err := filepath.EvalSymlinks(path); err == nil {
 		path = resolved
 	} else if !os.IsNotExist(err) {
@@ -235,6 +237,10 @@ func editHooks(path, agent string, install bool) error {
 		delete(doc, "hooks")
 	} else {
 		doc["hooks"], _ = json.Marshal(groups)
+	}
+	// Removal leaves no empty file behind where install created one.
+	if !install && len(doc) == 0 && !link {
+		return os.Remove(path)
 	}
 	data, err := json.MarshalIndent(doc, "", "  ")
 	if err != nil {
