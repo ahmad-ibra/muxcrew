@@ -290,6 +290,23 @@ func TestLiveTmux(t *testing.T) {
 	}
 	run("tmux", "select-window", "-t", id)
 	wait(func() bool { return run(tool, "status") == "1 needs input" })
+	// A turn that ends in the pane the client is showing was seen as it happened.
+	externalEvent("codex", id, `{"hook_event_name":"UserPromptSubmit"}`)
+	externalEvent("codex", id, `{"hook_event_name":"Stop"}`)
+	if got := run(tool, "status"); got != "1 needs input" {
+		t.Fatal("visible completion counted as unseen", got)
+	}
+	// Returning with last-pane is a visit, the same as select-pane.
+	side := run("tmux", "split-window", "-d", "-P", "-F", "#{pane_id}", "-t", id, "sleep 240")
+	run("tmux", "select-pane", "-t", side)
+	externalEvent("codex", id, `{"hook_event_name":"UserPromptSubmit"}`)
+	externalEvent("codex", id, `{"hook_event_name":"Stop"}`)
+	if got := run(tool, "status"); got != "1 needs input · 1 finished" {
+		t.Fatal(got)
+	}
+	run("tmux", "last-pane", "-t", id)
+	wait(func() bool { return run(tool, "status") == "1 needs input" })
+	run("tmux", "kill-pane", "-t", side)
 	testPicker := run("tmux", "new-window", "-d", "-P", "-F", "#{pane_id}", "-n", "attention-picker", shellQuote(tool)+" view")
 	capture := func() string { return run("tmux", "capture-pane", "-p", "-t", testPicker) }
 	wait(func() bool {

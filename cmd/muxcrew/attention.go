@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -190,28 +191,40 @@ func jumpWaiting(client string) error {
 	return (&view{client: client}).jump(p)
 }
 
+func (s server) clients(format string) ([]string, error) {
+	out, err := s.run("list-clients", "-F", format)
+	return strings.Fields(out), err
+}
+
+func (s server) refresh() {
+	names, _ := s.clients("#{client_name}")
+	for _, c := range names {
+		_, _ = s.run("refresh-client", "-S", "-t", c)
+	}
+}
+
 func visitVisible(s server) error {
-	return s.locked(func(rows []Pane) error {
-		clients, err := s.run("list-clients", "-F", "#{pane_id}")
+	seen := false
+	err := s.locked(func(rows []Pane) error {
+		visible, err := s.clients("#{pane_id}")
 		if err != nil {
 			return err
 		}
-		visible := strings.Fields(clients)
 		for _, p := range rows {
-			if p.State == "Finished" && !p.Seen {
-				for _, id := range visible {
-					if id == p.ID {
-						p.Seen = true
-						if err := s.save(p.ID, p.attention); err != nil {
-							return err
-						}
-						break
-					}
+			if p.State == "Finished" && !p.Seen && slices.Contains(visible, p.ID) {
+				p.Seen = true
+				if err := s.save(p.ID, p.attention); err != nil {
+					return err
 				}
+				seen = true
 			}
 		}
 		return nil
 	})
+	if seen {
+		s.refresh()
+	}
+	return err
 }
 
 func snooze(target Pane, minutes int) error {
@@ -222,7 +235,7 @@ func snooze(target Pane, minutes int) error {
 	if err != nil {
 		return err
 	}
-	return s.locked(func(rows []Pane) error {
+	err = s.locked(func(rows []Pane) error {
 		for _, p := range rows {
 			if p.ID != target.ID || p.PID != target.PID || p.Agent != target.Agent || p.Thread != target.Thread || p.Since != target.Since || p.State != "Needs input" {
 				continue
@@ -246,21 +259,31 @@ func snooze(target Pane, minutes int) error {
 		}
 		return errors.New("that request is no longer waiting")
 	})
+	if err == nil {
+		s.refresh()
+	}
+	return err
 }
 
 func remind(s server, id string, until int64) error {
-	return s.locked(func(rows []Pane) error {
+	var due *Pane
+	err := s.locked(func(rows []Pane) error {
 		for _, p := range rows {
 			if p.ID == id && p.State == "Needs input" && p.Until == until && until > 0 {
 				p.Until = 0
 				if err := s.save(p.ID, p.attention); err != nil {
 					return err
 				}
-				s.notify(p, p.State)
+				due = &p
 			}
 		}
 		return nil
 	})
+	if due != nil {
+		s.refresh()
+		s.notify(*due, due.State)
+	}
+	return err
 }
 
 func age(ns, now int64) string {

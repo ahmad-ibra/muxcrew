@@ -50,9 +50,9 @@ On macOS, allow notifications for **Script Editor** if prompted. The system noti
 
 ### Work through waiting agents
 
-Press **prefix + a** to jump directly to the oldest input request across the tmux server. From a waiting pane, press it again to cycle through the other requests in age order. Snoozed requests rejoin the queue when their timer expires.
+Press **prefix + a** to jump directly to the oldest input request across the tmux server. To use another key, add `set -g @muxcrew-next-key KEY` above the plugin line. From a waiting pane, press it again to cycle through the other requests in age order. Snoozed requests rejoin the queue when their timer expires.
 
-The right side of the tmux status bar shows counts such as **2 need input · 1 finished**. The segment disappears when both counts are zero. Visiting a finished pane clears its count. Visiting a waiting pane lets you read the question and leaves it in the queue until the agent resumes. The picker still shows **Finished** after you have seen a result.
+The right side of the tmux status bar shows counts such as **2 need input · 1 finished**. The segment disappears when both counts are zero. MuxCrew raises `status-right-length` by 30 cells so the segment fits beside your existing clock. Visiting a finished pane clears its count. Visiting a waiting pane lets you read the question and leaves it in the queue until the agent resumes. The picker still shows **Finished** after you have seen a result.
 
 In the picker, waiting rows show the age and the question or approval description when the agent supplies one. Select a waiting row and press **s**, then **1** for 10 minutes or **2** for 30 minutes. Esc cancels. The reminder uses the normal input alert and fires only if that same request is still pending. The timer continues with the picker closed.
 
@@ -75,4 +75,4 @@ From a shell, `muxcrew list` prints each window name, agent, state, and tmux tar
 
 ### Remove
 
-Run `muxcrew hooks remove` using the installed binary, remove the plugin line from your tmux configuration, and unbind the picker and next-agent shortcuts with `tmux unbind-key g` and `tmux unbind-key a`. Remove the MuxCrew `#(… status)` segment from `status-right` and hook index `47932` from `client-attached`, `client-session-changed`, `session-window-changed`, and `after-select-pane` with `tmux set-hook -gu 'HOOK[47932]'` (replace HOOK with each name). You can then delete the plugin checkout and binary. Your agent sessions continue running.
+Run `muxcrew hooks remove` using the installed binary, remove the plugin line from your tmux configuration, and unbind the picker and next-agent shortcuts with `tmux unbind-key g` and `tmux unbind-key a` (or your `@muxcrew-next-key`). Remove the MuxCrew `#(… status)` segment from `status-right`, lower `status-right-length` by 30, and remove hook index `47932` from `client-attached`, `client-session-changed`, `session-window-changed`, and `window-pane-changed` with `tmux set-hook -gu 'HOOK[47932]'` (replace HOOK with each name). You can then delete the plugin checkout and binary. Your agent sessions continue running.
