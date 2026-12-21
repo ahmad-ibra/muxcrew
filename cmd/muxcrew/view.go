@@ -22,6 +22,7 @@ type view struct {
 	previewLines             []previewLine // Snapshot while scrolling; nil follows live output.
 	previewUp, previewLeft   int
 	message, client, session string
+	snoozeTarget             *Pane
 }
 
 func (v *view) line(x, y, limit int, s string, style tcell.Style) {
@@ -77,6 +78,8 @@ func (v *view) draw() {
 	v.line(1, 2, agentX-1, "WINDOW / PANE", muted.Bold(true))
 	v.line(agentX, 2, statusX-1, "AGENT", muted.Bold(true))
 	v.line(statusX, 2, w, "STATUS", muted.Bold(true))
+	v.line(statusX+13, 2, w, "DETAILS", muted.Bold(true))
+	now := time.Now().UnixNano()
 	height := max(1, min(len(v.rows), (h-7)/2))
 	start := max(0, v.selected-height+1)
 	for i := start; i < len(v.rows) && i < start+height; i++ {
@@ -106,6 +109,7 @@ func (v *view) draw() {
 		v.line(1, y, agentX-1, p.Window+"  "+p.Target(), style)
 		v.line(agentX, y, statusX-1, p.Agent, style)
 		v.line(statusX, y, w, p.State, status)
+		v.line(statusX+13, y, w, p.context(now), style)
 	}
 	if len(v.rows) == 0 {
 		v.line(1, 3, w, "No Claude Code or Codex panes found.", plain)
@@ -120,7 +124,7 @@ func (v *view) draw() {
 		} else {
 			label += " (scrollback)"
 		}
-		label += " · " + v.rows[v.selected].Window
+		label += " · " + v.rows[v.selected].Window + " · " + v.rows[v.selected].health(now)
 		for x := 0; x < w; x++ {
 			s.SetContent(x, y, ' ', nil, plain.Background(tcell.NewHexColor(0x263142)))
 		}
@@ -138,8 +142,18 @@ func (v *view) draw() {
 			l.draw(s, 1, y+1+i, w, v.previewLeft)
 		}
 	}
-	v.line(1, h-2, w, v.message, plain.Foreground(tcell.ColorYellow))
+	message := v.message
+	if v.snoozeTarget != nil {
+		message = "Snooze " + v.snoozeTarget.Window + "  ·  1: 10 min  2: 30 min  Esc: cancel"
+	}
+	if message == "" && v.selected < len(v.rows) {
+		message = v.rows[v.selected].context(now)
+	}
+	v.line(1, h-2, w, message, plain.Foreground(tcell.ColorYellow))
 	help := "j/k select  h/l pan  Tab scrollback  Enter jump  r interact  0–9 window  q close"
+	if v.selected < len(v.rows) && v.rows[v.selected].State == "Needs input" {
+		help = "s snooze  " + help
+	}
 	if v.previewLines != nil {
 		help = "h/j/k/l scroll  Tab back  Enter jump  r interact  q close"
 	}
@@ -184,6 +198,23 @@ func dashboard(client string) error {
 		case *tcell.EventResize:
 			screen.Sync()
 		case *tcell.EventKey:
+			if v.snoozeTarget != nil {
+				if e.Rune() == '1' || e.Rune() == '2' {
+					minutes := 10
+					if e.Rune() == '2' {
+						minutes = 30
+					}
+					if err := snooze(*v.snoozeTarget, minutes); err != nil {
+						v.message = err.Error()
+					} else {
+						v.message = ""
+					}
+					v.refresh()
+				}
+				v.snoozeTarget = nil
+				v.draw()
+				continue
+			}
 			key := e.Key()
 			if key == tcell.KeyRune {
 				switch e.Rune() {
@@ -235,6 +266,14 @@ func dashboard(client string) error {
 				}
 			case tcell.KeyRune:
 				switch r := e.Rune(); {
+				case r == 's' && v.selected < len(v.rows):
+					p := v.rows[v.selected]
+					if p.State == "Needs input" {
+						v.snoozeTarget = &p
+						v.message = ""
+					} else {
+						v.message = "Only input requests can be snoozed"
+					}
 				case r == 'q':
 					return nil
 				case r == 'r' && v.selected < len(v.rows):

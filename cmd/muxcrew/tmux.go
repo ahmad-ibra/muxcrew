@@ -13,9 +13,9 @@ import (
 )
 
 type Pane struct {
-	ID, Session, Index, Number, Window, Agent, State string
-	PID                                              int
-	Title                                            string
+	ID, Session, Index, Number, Window string
+	attention
+	Title string
 }
 
 func (p Pane) Target() string { return p.Session + ":" + p.Index + "." + p.Number }
@@ -129,12 +129,7 @@ func (s server) panes() ([]Pane, error) {
 			continue
 		}
 		seen[f[0]] = true
-		state := "Tracking"
-		h := strings.Split(f[7], ":")
-		if (len(h) == 3 || len(h) == 4 && titleMatches(f[8], h[3])) && h[0] == a && h[1] == strconv.Itoa(pid) {
-			state = h[2]
-		}
-		rows = append(rows, Pane{ID: f[0], Session: f[2], Index: f[3], Number: f[4], Title: f[8], Window: clean(f[9]), Agent: a, State: state, PID: pid})
+		rows = append(rows, Pane{ID: f[0], Session: f[2], Index: f[3], Number: f[4], Title: f[8], Window: clean(f[9]), attention: readAttention(f[7], a, pid, f[8])})
 	}
 	sort.SliceStable(rows, func(i, j int) bool { return rank(rows[i].State) < rank(rows[j].State) })
 	return rows, nil

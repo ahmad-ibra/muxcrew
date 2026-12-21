@@ -1,0 +1,305 @@
+package main
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+)
+
+// The pane option disappears along with its pane. Identity checks also discard
+// old events after an agent restarts or a Codex pane resumes another thread.
+type attention struct {
+	Agent     string
+	PID       int
+	Thread    string `json:",omitempty"`
+	State     string
+	Since     int64  `json:",omitempty"` // Nanoseconds identify a particular occurrence, including same-second turns.
+	LastHook  int64  `json:",omitempty"`
+	RequestID string `json:",omitempty"`
+	Detail    string `json:",omitempty"`
+	Seen      bool   `json:",omitempty"`
+	Until     int64  `json:",omitempty"`
+}
+
+func readAttention(raw, agent string, pid int, title string) attention {
+	var a attention
+	if strings.HasPrefix(raw, "{") {
+		_ = json.Unmarshal([]byte(raw), &a)
+	} else {
+		h := strings.Split(raw, ":")
+		if len(h) == 3 || len(h) == 4 {
+			a.Agent, a.State = h[0], h[2]
+			a.PID, _ = strconv.Atoi(h[1])
+			if len(h) == 4 {
+				a.Thread = h[3]
+			}
+		}
+	}
+	if a.Agent != agent || a.PID != pid || a.Thread != "" && !titleMatches(title, a.Thread) {
+		return attention{Agent: agent, PID: pid, State: "Tracking"}
+	}
+	return a
+}
+
+func summary(s string) string {
+	r := []rune(strings.Join(strings.Fields(clean(s)), " "))
+	if len(r) > 160 {
+		return string(r[:159]) + "…"
+	}
+	return string(r)
+}
+
+func (e event) request() (id, detail string) {
+	var input struct {
+		Questions             []struct{ Question string }
+		Question, Description string
+	}
+	_ = json.Unmarshal(e.Input, &input)
+	if len(input.Questions) > 0 {
+		detail = input.Questions[0].Question
+	}
+	for _, s := range []string{input.Question, input.Description, e.Message, e.Reason} {
+		if detail == "" {
+			detail = s
+		}
+	}
+	id = e.ToolID
+	if id == "" {
+		id = e.RequestID
+	}
+	return summary(id), summary(detail)
+}
+
+func (a attention) transition(e event, thread string, now int64) (attention, bool) {
+	state := e.state()
+	id, detail := e.request()
+	changed := state != a.State || thread != a.Thread
+	if state == "Needs input" && !changed {
+		// One request may arrive as PreToolUse, PermissionRequest and Notification.
+		changed = id != "" && a.RequestID != "" && id != a.RequestID ||
+			id == "" && a.RequestID == "" && detail != "" && a.Detail != "" && detail != a.Detail && e.Kind != "Notification"
+	}
+	if changed || a.Since == 0 {
+		a = attention{Agent: a.Agent, PID: a.PID, Thread: thread, State: state, Since: now}
+	}
+	a.LastHook = now
+	if state == "Needs input" {
+		if id != "" {
+			a.RequestID = id
+		}
+		if detail != "" && (a.Detail == "" || e.Kind != "Notification") {
+			a.Detail = detail
+		}
+	}
+	return a, changed && (state == "Needs input" || state == "Finished")
+}
+
+func (s server) save(id string, a attention) error {
+	data, err := json.Marshal(a)
+	if err != nil {
+		return err
+	}
+	_, err = s.run("set-option", "-p", "-t", id, "@muxcrew_hook", string(data))
+	return err
+}
+
+func localServer() (server, error) {
+	socket, err := tm("display-message", "-p", "#{socket_path}")
+	return server(socket), err
+}
+
+func (s server) locked(fn func([]Pane) error) error {
+	dir, err := os.Open(filepath.Dir(string(s)))
+	if err != nil {
+		return err
+	}
+	defer dir.Close()
+	if err = syscall.Flock(int(dir.Fd()), syscall.LOCK_EX); err != nil {
+		return err
+	}
+	rows, err := s.panes()
+	if err != nil {
+		return err
+	}
+	return fn(rows)
+}
+
+func waiting(p Pane, now int64) bool { return p.State == "Needs input" && p.Until <= now }
+func counts(rows []Pane, now int64) string {
+	var input, finished int
+	for _, p := range rows {
+		if waiting(p, now) {
+			input++
+		}
+		if p.State == "Finished" && !p.Seen {
+			finished++
+		}
+	}
+	var parts []string
+	if input == 1 {
+		parts = append(parts, "1 needs input")
+	} else if input > 0 {
+		parts = append(parts, fmt.Sprintf("%d need input", input))
+	}
+	if finished > 0 {
+		parts = append(parts, fmt.Sprintf("%d finished", finished))
+	}
+	return strings.Join(parts, " · ")
+}
+
+func nextWaiting(rows []Pane, current string, now int64) (Pane, bool) {
+	var queue []Pane
+	for _, p := range rows {
+		if waiting(p, now) {
+			queue = append(queue, p)
+		}
+	}
+	if len(queue) == 0 {
+		return Pane{}, false
+	}
+	sort.SliceStable(queue, func(i, j int) bool { return queue[i].Since < queue[j].Since })
+	for i, p := range queue {
+		if p.ID == current {
+			return queue[(i+1)%len(queue)], true
+		}
+	}
+	return queue[0], true
+}
+
+func jumpWaiting(client string) error {
+	current, err := tm("display-message", "-p", "-c", client, "#{pane_id}")
+	if err != nil {
+		return err
+	}
+	rows, err := inventory()
+	if err != nil {
+		return err
+	}
+	p, ok := nextWaiting(rows, current, time.Now().UnixNano())
+	if !ok {
+		_, err = tm("display-message", "-c", client, "MuxCrew: no agents waiting for input")
+		return err
+	}
+	return (&view{client: client}).jump(p)
+}
+
+func visitVisible(s server) error {
+	return s.locked(func(rows []Pane) error {
+		clients, err := s.run("list-clients", "-F", "#{pane_id}")
+		if err != nil {
+			return err
+		}
+		visible := strings.Fields(clients)
+		for _, p := range rows {
+			if p.State == "Finished" && !p.Seen {
+				for _, id := range visible {
+					if id == p.ID {
+						p.Seen = true
+						if err := s.save(p.ID, p.attention); err != nil {
+							return err
+						}
+						break
+					}
+				}
+			}
+		}
+		return nil
+	})
+}
+
+func snooze(target Pane, minutes int) error {
+	if minutes != 10 && minutes != 30 {
+		return errors.New("choose 10 or 30 minutes")
+	}
+	s, err := localServer()
+	if err != nil {
+		return err
+	}
+	return s.locked(func(rows []Pane) error {
+		for _, p := range rows {
+			if p.ID != target.ID || p.PID != target.PID || p.Agent != target.Agent || p.Thread != target.Thread || p.Since != target.Since || p.State != "Needs input" {
+				continue
+			}
+			now := time.Now()
+			if p.Since == 0 {
+				p.Since = now.UnixNano()
+			}
+			p.Until = now.Add(time.Duration(minutes) * time.Minute).UnixNano()
+			exe, err := os.Executable()
+			if err != nil {
+				return err
+			}
+			// The server owns the timer even after the picker closes. A later
+			// request or a second snooze invalidates this exact deadline.
+			job := fmt.Sprintf("%s remind %s %d", shellQuote(exe), shellQuote(p.ID), p.Until)
+			if _, err = s.run("run-shell", "-b", "-d", strconv.Itoa(minutes*60), job); err != nil {
+				return err
+			}
+			return s.save(p.ID, p.attention)
+		}
+		return errors.New("that request is no longer waiting")
+	})
+}
+
+func remind(s server, id string, until int64) error {
+	return s.locked(func(rows []Pane) error {
+		for _, p := range rows {
+			if p.ID == id && p.State == "Needs input" && p.Until == until && until > 0 {
+				p.Until = 0
+				if err := s.save(p.ID, p.attention); err != nil {
+					return err
+				}
+				s.notify(p, p.State)
+			}
+		}
+		return nil
+	})
+}
+
+func age(ns, now int64) string {
+	d := time.Duration(max(int64(0), now-ns))
+	switch {
+	case d < time.Minute:
+		return "now"
+	case d < time.Hour:
+		return fmt.Sprintf("%dm", int(d.Minutes()))
+	default:
+		return fmt.Sprintf("%dh", int(d.Hours()))
+	}
+}
+func (p Pane) context(now int64) string {
+	switch {
+	case p.State == "Needs input":
+		parts := []string{}
+		if p.Until > now {
+			parts = append(parts, fmt.Sprintf("snoozed %dm", 1+(p.Until-now-1)/int64(time.Minute)))
+		}
+		if p.Since > 0 {
+			parts = append(parts, "waiting "+age(p.Since, now))
+		}
+		if p.Detail != "" {
+			parts = append(parts, p.Detail)
+		}
+		return strings.Join(parts, " · ")
+	case p.State == "Finished" && p.Seen:
+		return "seen"
+	default:
+		return ""
+	}
+}
+func (p Pane) health(now int64) string {
+	if p.LastHook > 0 {
+		return "Last hook: " + age(p.LastHook, now)
+	}
+	if p.State != "Tracking" {
+		return "Hook received · time unavailable"
+	}
+	return "Pane detected · awaiting first hook"
+}
