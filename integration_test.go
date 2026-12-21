@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -42,18 +43,13 @@ func TestLiveTmux(t *testing.T) {
 	socket := filepath.Join(sockDir, "s")
 	t.Setenv("TMUX", socket+",0,0")
 	t.Setenv("TMUX_PANE", "")
-	t.Setenv("XDG_CACHE_HOME", dir)
 	tool := filepath.Join(bin, "muxcrew")
 	if out, err := exec.Command("go", "build", "-o", tool, ".").CombinedOutput(); err != nil {
 		t.Fatalf("build: %v %s", err, out)
 	}
 	logFile := filepath.Join(dir, "notifications")
 	t.Setenv("MUXCREW_TEST_ALERT_LOG", logFile)
-	sender := "notify-send"
-	if runtime.GOOS == "darwin" {
-		sender = "osascript"
-	}
-	if err := os.WriteFile(filepath.Join(bin, sender), []byte("#!/bin/sh\nprintf '%s\\n' \"$@\" >> \"$MUXCREW_TEST_ALERT_LOG\"\n"), 0700); err != nil {
+	if err := os.WriteFile(filepath.Join(bin, "osascript"), []byte("#!/bin/sh\nprintf '%s\\n' \"$@\" >> \"$MUXCREW_TEST_ALERT_LOG\"\n"), 0700); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
@@ -86,13 +82,13 @@ func TestLiveTmux(t *testing.T) {
 	if keys := run("tmux", "list-keys", "-T", "prefix", "g"); !strings.Contains(keys, "display-popup") {
 		t.Fatal(keys)
 	}
-	event := func(kind string) {
-		t.Helper()
+	event := func(kind string) error {
 		c := exec.Command(tool, "event", "codex")
 		c.Stdin = strings.NewReader(fmt.Sprintf(`{"hook_event_name":%q}`, kind))
 		if out, err := c.CombinedOutput(); err != nil {
-			t.Fatalf("%v %s", err, out)
+			return fmt.Errorf("%w %s", err, out)
 		}
+		return nil
 	}
 	wait := func(check func() bool) {
 		t.Helper()
@@ -108,24 +104,45 @@ func TestLiveTmux(t *testing.T) {
 		v := run(tool, "list")
 		return strings.Contains(v, "one\tCodex") && strings.Contains(v, "two\tClaude")
 	})
-	event("PermissionRequest")
-	wait(func() bool {
-		return strings.HasSuffix(run("tmux", "show-options", "-pqv", "-t", id, "@muxcrew_seen"), ":Needs input")
-	})
-	run("tmux", "rename-window", "-t", id, "release review")
-	event("Stop")
-	event("Stop")
-	notices, err := os.ReadFile(logFile)
-	if err != nil {
-		t.Fatal(err)
+	// One prompt reaches the agent's hooks as several simultaneous events.
+	var wg sync.WaitGroup
+	failed := make(chan error, 8)
+	for i := 0; i < cap(failed); i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			failed <- event("PermissionRequest")
+		}()
 	}
-	for _, msg := range []string{"one · Codex", "Needs input", "release review · Codex", "Finished"} {
-		if strings.Count(string(notices), msg) != 1 {
-			t.Fatalf("missing or duplicate %q: %s", msg, notices)
+	wg.Wait()
+	close(failed)
+	for err := range failed {
+		if err != nil {
+			t.Fatal(err)
 		}
 	}
-	if runtime.GOOS == "darwin" && (!strings.Contains(string(notices), "default\n") || !strings.Contains(string(notices), "Pop\n")) {
-		t.Fatalf("sound arguments: %s", notices)
+	if v := run(tool, "list"); !strings.Contains(v, "one\tCodex\tNeeds input") {
+		t.Fatal(v)
+	}
+	run("tmux", "rename-window", "-t", id, "release review")
+	for i := 0; i < 2; i++ {
+		if err := event("Stop"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if runtime.GOOS == "darwin" {
+		notices, err := os.ReadFile(logFile)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, msg := range []string{"one · Codex", "Needs input", "release review · Codex", "Finished"} {
+			if strings.Count(string(notices), msg) != 1 {
+				t.Fatalf("missing or duplicate %q: %s", msg, notices)
+			}
+		}
+		if !strings.Contains(string(notices), "default\n") || !strings.Contains(string(notices), "Pop\n") {
+			t.Fatalf("sound arguments: %s", notices)
+		}
 	}
 	if v := run(tool, "list"); !strings.Contains(v, "release review\tCodex\tFinished") {
 		t.Fatal(v)

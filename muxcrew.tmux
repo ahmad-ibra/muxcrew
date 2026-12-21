@@ -11,7 +11,4 @@ fi
 # Popup commands are shell strings. Quote the path and use tmux's q: format
 # for the invoking client, even when a path contains spaces.
 quoted=$(printf '%s' "$binary" | sed "s/'/'\\\\''/g")
-key=$(tmux show-option -gqv @muxcrew-key)
-tmux bind-key "${key:-g}" display-popup -E -w 90% -h 80% "'$quoted' view #{q:client_name}"
-tmux set-option -gu @muxcrew-stop
-tmux run-shell -b "'$quoted' monitor"
+tmux bind-key g display-popup -E -w 90% -h 80% "'$quoted' view #{q:client_name}"

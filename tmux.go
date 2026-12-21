@@ -15,7 +15,6 @@ import (
 type Pane struct {
 	ID, Session, Index, Number, Window, Agent, State string
 	PID                                              int
-	Observed                                         string
 }
 
 func (p Pane) Target() string { return p.Session + ":" + p.Index + "." + p.Number }
@@ -86,7 +85,7 @@ func foreground(tree map[int][]process, root int) (string, int) {
 	return "", 0
 }
 
-const paneFormat = "#{pane_id}\t#{session_id}\t#{session_name}\t#{window_index}\t#{pane_index}\t#{pane_pid}\t#{pane_current_command}\t#{@muxcrew_hook}\t#{@muxcrew_seen}\t#{window_name}"
+const paneFormat = "#{pane_id}\t#{session_id}\t#{session_name}\t#{window_index}\t#{pane_index}\t#{pane_pid}\t#{pane_current_command}\t#{@muxcrew_hook}\t#{window_name}"
 
 func inventory() ([]Pane, error) {
 	data, err := tm("list-panes", "-a", "-F", paneFormat)
@@ -100,8 +99,8 @@ func inventory() ([]Pane, error) {
 	rows := []Pane{}
 	seen := map[string]bool{}
 	for _, line := range strings.Split(data, "\n") {
-		f := strings.SplitN(line, "\t", 10)
-		if len(f) != 10 || strings.HasPrefix(f[2], interactionPrefix) || seen[f[0]] {
+		f := strings.SplitN(line, "\t", 9)
+		if len(f) != 9 || strings.HasPrefix(f[2], interactionPrefix) || seen[f[0]] {
 			continue
 		}
 		root, _ := strconv.Atoi(f[5])
@@ -119,11 +118,7 @@ func inventory() ([]Pane, error) {
 		if len(h) == 3 && h[0] == a && h[1] == strconv.Itoa(pid) {
 			state = h[2]
 		}
-		observed, _ := strings.CutPrefix(f[8], strconv.Itoa(pid)+":")
-		if observed == f[8] {
-			observed = ""
-		}
-		rows = append(rows, Pane{Observed: observed, ID: f[0], Session: f[2], Index: f[3], Number: f[4], Window: clean(f[9]), Agent: a, State: state, PID: pid})
+		rows = append(rows, Pane{ID: f[0], Session: f[2], Index: f[3], Number: f[4], Window: clean(f[8]), Agent: a, State: state, PID: pid})
 	}
 	sort.SliceStable(rows, func(i, j int) bool { return rank(rows[i].State) < rank(rows[j].State) })
 	return rows, nil
@@ -140,38 +135,3 @@ func rank(s string) int {
 	return 3
 }
 func preview(id string) (string, error) { return tm("capture-pane", "-p", "-t", id) }
-func screenState(screen string) string {
-	lines := strings.Split(strings.TrimSpace(strings.ToLower(screen)), "\n")
-	if len(lines) > 16 {
-		lines = lines[len(lines)-16:]
-	}
-	tail := strings.Join(lines, "\n")
-	// Prefer active controls near the bottom of the TUI over older output.
-	for i := len(lines) - 1; i >= 0; i-- {
-		s := strings.TrimSpace(lines[i])
-		if strings.Contains(s, "esc to interrupt") || strings.Contains(s, "esc to cancel") && strings.Contains(s, "working") {
-			return "Working"
-		}
-		if strings.Contains(s, "esc to cancel") && (strings.Contains(tail, "would you like") || strings.Contains(tail, "do you want") || strings.Contains(tail, "enter to select")) {
-			return "Needs input"
-		}
-		if strings.HasPrefix(s, "❯ 1.") || strings.HasPrefix(s, "› 1.") || strings.Contains(s, "tab to add notes") || strings.Contains(s, "enter to submit") && strings.Contains(tail, "question") {
-			return "Needs input"
-		}
-		if strings.Contains(s, "worked for ") && (strings.HasPrefix(s, "─") || strings.HasPrefix(s, "•")) {
-			return "Finished"
-		}
-	}
-	return "Tracking"
-}
-
-func displayRows() ([]Pane, error) {
-	rows, err := inventory()
-	for i, p := range rows {
-		if p.State == "Tracking" && p.Observed != "" {
-			rows[i].State = p.Observed
-		}
-	}
-	sort.SliceStable(rows, func(i, j int) bool { return rank(rows[i].State) < rank(rows[j].State) })
-	return rows, err
-}

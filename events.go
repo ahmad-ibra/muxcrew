@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"syscall"
 )
@@ -59,6 +60,15 @@ func record(agent string, r io.Reader) error {
 	if state == "" {
 		return nil
 	}
+	socket, _, _ := strings.Cut(os.Getenv("TMUX"), ",")
+	lock, err := os.Open(filepath.Dir(socket))
+	if err != nil {
+		return err
+	}
+	defer lock.Close()
+	if err = syscall.Flock(int(lock.Fd()), syscall.LOCK_EX); err != nil {
+		return err
+	}
 	rows, err := inventory()
 	if err != nil {
 		return err
@@ -66,6 +76,7 @@ func record(agent string, r io.Reader) error {
 	for _, p := range rows {
 		if p.ID == id && strings.EqualFold(p.Agent, agent) {
 			_, err = tm("set-option", "-p", "-t", id, "@muxcrew_hook", fmt.Sprintf("%s:%d:%s", p.Agent, p.PID, state))
+			lock.Close()
 			if err == nil && p.State != state && (state == "Needs input" || state == "Finished") {
 				notify(p, state)
 			}
@@ -73,6 +84,24 @@ func record(agent string, r io.Reader) error {
 		}
 	}
 	return nil
+}
+
+func notify(p Pane, state string) {
+	title := p.Window + " · " + p.Agent
+	clients, _ := tm("list-clients", "-F", "#{client_name}")
+	for _, c := range strings.Split(clients, "\n") {
+		if c != "" {
+			_, _ = tm("display-message", "-c", c, "-l", title+" · "+state)
+		}
+	}
+	if runtime.GOOS == "darwin" {
+		sound := "default"
+		if state == "Finished" {
+			sound = "Pop"
+		}
+		// Pass titles as argv so user window names never become AppleScript source.
+		_, _ = cmd("osascript", "-e", "on run argv", "-e", "display notification (item 2 of argv) with title (item 1 of argv) sound name (item 3 of argv)", "-e", "end run", "--", title, state, sound)
+	}
 }
 
 type hookGroup struct {

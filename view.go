@@ -39,7 +39,7 @@ func (v *view) refresh() {
 	if v.selected < len(v.rows) {
 		selected = v.rows[v.selected].ID
 	}
-	rows, err := displayRows()
+	rows, err := inventory()
 	if err != nil {
 		v.message = err.Error()
 		return
@@ -155,10 +155,6 @@ func dashboard(client string) error {
 				switch r := e.Rune(); {
 				case r == 'q':
 					return nil
-				case r == 'j' && v.selected+1 < len(v.rows):
-					v.selected++
-				case r == 'k' && v.selected > 0:
-					v.selected--
 				case r == 'r' && v.selected < len(v.rows):
 					if err := screen.Suspend(); err != nil {
 						return err

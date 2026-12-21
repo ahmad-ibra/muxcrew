@@ -18,7 +18,7 @@ func run(args []string) error {
 	}
 	switch args[0] {
 	case "list":
-		rows, err := displayRows()
+		rows, err := inventory()
 		if err != nil {
 			return err
 		}
@@ -32,11 +32,6 @@ func run(args []string) error {
 			client = args[1]
 		}
 		return dashboard(client)
-	case "stop":
-		_, err := tm("set-option", "-g", "@muxcrew-stop", "1")
-		return err
-	case "monitor":
-		return monitor()
 	case "event":
 		if len(args) == 2 {
 			return record(args[1], os.Stdin)
@@ -46,7 +41,7 @@ func run(args []string) error {
 			return configureHooks(args[1] == "install")
 		}
 	case "help", "--help", "-h":
-		fmt.Println("muxcrew list | view [client] | monitor | stop | hooks install | hooks remove")
+		fmt.Println("muxcrew list | view [client] | hooks install | hooks remove")
 		return nil
 	}
 	return errors.New("unknown arguments (try muxcrew help)")
