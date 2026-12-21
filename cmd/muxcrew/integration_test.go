@@ -40,7 +40,12 @@ func TestLiveTmux(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer os.RemoveAll(sockDir)
-	socket := filepath.Join(sockDir, "s")
+	// A hook without TMUX probes the default socket, so keep that one isolated.
+	t.Setenv("TMUX_TMPDIR", sockDir)
+	socket := filepath.Join(sockDir, fmt.Sprintf("tmux-%d", os.Getuid()), "default")
+	if err = os.Mkdir(filepath.Dir(socket), 0700); err != nil {
+		t.Fatal(err)
+	}
 	t.Setenv("TMUX", socket+",0,0")
 	t.Setenv("TMUX_PANE", "")
 	tool := filepath.Join(bin, "muxcrew")
@@ -147,6 +152,44 @@ func TestLiveTmux(t *testing.T) {
 	if v := run(tool, "list"); !strings.Contains(v, "release review\tCodex\tFinished") {
 		t.Fatal(v)
 	}
+	// The server runs hooks with the wrong (or absent) tmux environment.
+	// Two foreground Codex clients have distinct thread IDs even in the same cwd.
+	const thread = "01936234-5678-7abc-8123-0123456789ab"
+	const other = "01936234-5678-7abc-8123-fedcba987654"
+	second := run("tmux", "new-window", "-d", "-P", "-F", "#{pane_id}", "-n", "second codex", filepath.Join(bin, "codex"), "240")
+	run("tmux", "select-pane", "-t", id, "-T", other[:29]+"... | repo")
+	run("tmux", "select-pane", "-t", second, "-T", thread[:29]+"... | repo")
+	daemonEvent := func(kind string, withEnv bool) {
+		t.Helper()
+		c := exec.Command(tool, "event", "codex")
+		c.Env = os.Environ()
+		if !withEnv {
+			c.Env = append(c.Env, "TMUX=", "TMUX_PANE=")
+		}
+		c.Stdin = strings.NewReader(fmt.Sprintf(`{"session_id":%q,"hook_event_name":%q}`, thread, kind))
+		if out, err := c.CombinedOutput(); err != nil {
+			t.Fatalf("daemon hook: %s %v", out, err)
+		}
+	}
+	original := run("tmux", "show-options", "-pqv", "-t", id, "@muxcrew_hook")
+	daemonEvent("PermissionRequest", true)
+	if !strings.Contains(run(tool, "list"), "second codex\tCodex\tNeeds input") || run("tmux", "show-options", "-pqv", "-t", id, "@muxcrew_hook") != original {
+		t.Fatal("wrong pane for daemon event")
+	}
+	daemonEvent("Stop", false)
+	if !strings.Contains(run(tool, "list"), "second codex\tCodex\tFinished") {
+		t.Fatal("daemon outside tmux did not reach default server")
+	}
+	run("tmux", "select-pane", "-t", id, "-T", thread[:29]+"... | repo")
+	daemonEvent("UserPromptSubmit", true)
+	if !strings.Contains(run(tool, "list"), "second codex\tCodex\tFinished") || run("tmux", "show-options", "-pqv", "-t", id, "@muxcrew_hook") != original {
+		t.Fatal("ambiguous event was delivered")
+	}
+	run("tmux", "select-pane", "-t", second, "-T", other[:29]+"... | repo")
+	if !strings.Contains(run(tool, "list"), "second codex\tCodex\tTracking") {
+		t.Fatal("old conversation status carried over")
+	}
+	run("tmux", "kill-pane", "-t", second)
 	// Launch the actual dashboard on a pty and inspect its visible output.
 	picker := run("tmux", "new-window", "-d", "-P", "-F", "#{pane_id}", "-n", "picker", shellQuote(tool)+" view")
 	wait(func() bool {

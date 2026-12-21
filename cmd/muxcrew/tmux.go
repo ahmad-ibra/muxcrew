@@ -15,6 +15,7 @@ import (
 type Pane struct {
 	ID, Session, Index, Number, Window, Agent, State string
 	PID                                              int
+	Title                                            string
 }
 
 func (p Pane) Target() string { return p.Session + ":" + p.Index + "." + p.Number }
@@ -28,6 +29,17 @@ func cmd(name string, args ...string) (string, error) {
 	return strings.TrimSuffix(string(b), "\n"), nil
 }
 func tm(args ...string) (string, error) { return cmd("tmux", args...) }
+
+// A hook may be running in a daemon started outside the target tmux server.
+type server string
+
+func (s server) run(args ...string) (string, error) {
+	if s == "" {
+		return tm(args...)
+	}
+	return tm(append([]string{"-S", string(s)}, args...)...)
+}
+
 func clean(s string) string {
 	return strings.Map(func(r rune) rune {
 		if unicode.IsControl(r) {
@@ -85,10 +97,14 @@ func foreground(tree map[int][]process, root int) (string, int) {
 	return "", 0
 }
 
-const paneFormat = "#{pane_id}\t#{session_id}\t#{session_name}\t#{window_index}\t#{pane_index}\t#{pane_pid}\t#{pane_current_command}\t#{@muxcrew_hook}\t#{window_name}"
+const paneFormat = "#{pane_id}\t#{session_id}\t#{session_name}\t#{window_index}\t#{pane_index}\t#{pane_pid}\t#{pane_current_command}\t#{@muxcrew_hook}\t#{s/\t/ /:pane_title}\t#{window_name}"
 
 func inventory() ([]Pane, error) {
-	data, err := tm("list-panes", "-a", "-F", paneFormat)
+	return server("").panes()
+}
+
+func (s server) panes() ([]Pane, error) {
+	data, err := s.run("list-panes", "-a", "-F", paneFormat)
 	if err != nil {
 		return nil, err
 	}
@@ -99,8 +115,8 @@ func inventory() ([]Pane, error) {
 	rows := []Pane{}
 	seen := map[string]bool{}
 	for _, line := range strings.Split(data, "\n") {
-		f := strings.SplitN(line, "\t", 9)
-		if len(f) != 9 || strings.HasPrefix(f[2], interactionPrefix) || seen[f[0]] {
+		f := strings.SplitN(line, "\t", 10)
+		if len(f) != 10 || strings.HasPrefix(f[2], interactionPrefix) || seen[f[0]] {
 			continue
 		}
 		root, _ := strconv.Atoi(f[5])
@@ -115,10 +131,10 @@ func inventory() ([]Pane, error) {
 		seen[f[0]] = true
 		state := "Tracking"
 		h := strings.Split(f[7], ":")
-		if len(h) == 3 && h[0] == a && h[1] == strconv.Itoa(pid) {
+		if (len(h) == 3 || len(h) == 4 && titleMatches(f[8], h[3])) && h[0] == a && h[1] == strconv.Itoa(pid) {
 			state = h[2]
 		}
-		rows = append(rows, Pane{ID: f[0], Session: f[2], Index: f[3], Number: f[4], Window: clean(f[8]), Agent: a, State: state, PID: pid})
+		rows = append(rows, Pane{ID: f[0], Session: f[2], Index: f[3], Number: f[4], Title: f[8], Window: clean(f[9]), Agent: a, State: state, PID: pid})
 	}
 	sort.SliceStable(rows, func(i, j int) bool { return rank(rows[i].State) < rank(rows[j].State) })
 	return rows, nil
