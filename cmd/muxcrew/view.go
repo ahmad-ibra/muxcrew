@@ -19,6 +19,8 @@ type view struct {
 	screen                   tcell.Screen
 	rows                     []Pane
 	selected                 int
+	previewLines             []string // Snapshot while scrolling; nil follows live output.
+	previewUp, previewLeft   int
 	message, client, session string
 }
 
@@ -35,6 +37,11 @@ func (v *view) line(x, y, limit int, s string, style tcell.Style) {
 		x += width
 	}
 }
+func (v *view) resetPreview() {
+	v.previewLines = nil
+	v.previewLeft, v.previewUp = 0, 0
+}
+
 func (v *view) refresh() {
 	selected := ""
 	if v.selected < len(v.rows) {
@@ -50,9 +57,10 @@ func (v *view) refresh() {
 	for i, p := range rows {
 		if p.ID == selected {
 			v.selected = i
-			break
+			return
 		}
 	}
+	v.resetPreview()
 }
 func (v *view) draw() {
 	s := v.screen
@@ -85,20 +93,40 @@ func (v *view) draw() {
 	}
 	if v.selected < len(v.rows) {
 		y := height + 4
-		v.line(1, y, w, "Pane preview", accent)
-		raw, err := preview(v.rows[v.selected].ID)
-		if err == nil {
-			lines := strings.Split(strings.TrimRight(raw, " \n"), "\n")
-			n := max(0, h-y-4)
-			for i, l := range lines[max(0, len(lines)-n):] {
-				v.line(1, y+1+i, w, l, plain)
-			}
+		label := "Pane preview"
+		lines := v.previewLines
+		if lines == nil {
+			raw, _ := preview(v.rows[v.selected].ID)
+			lines = previewRows(raw)
+		} else {
+			label += " (scrollback)"
+		}
+		v.line(1, y, w, label, accent)
+		n := max(0, h-y-4)
+		v.previewUp = min(v.previewUp, max(0, len(lines)-n))
+		end := len(lines) - v.previewUp
+		visible := lines[max(0, end-n):end]
+		maxWidth := 0
+		for _, l := range visible {
+			maxWidth = max(maxWidth, runewidth.StringWidth(l))
+		}
+		v.previewLeft = min(v.previewLeft, max(0, maxWidth-max(0, w-1)))
+		for i, l := range visible {
+			v.line(1, y+1+i, w, runewidth.TruncateLeft(l, v.previewLeft, ""), plain)
 		}
 	}
 	v.line(1, h-2, w, v.message, plain.Foreground(tcell.ColorYellow))
-	v.line(1, h-1, w, "↑↓ select   Enter jump   r interact   0–9 window   q close", accent)
+	help := "j/k select  h/l pan  Tab scrollback  Enter jump  r interact  0–9 window  q close"
+	if v.previewLines != nil {
+		help = "h/j/k/l scroll  Tab back  Enter jump  r interact  q close"
+	}
+	v.line(1, h-1, w, help, accent)
 	s.Show()
 }
+func previewRows(raw string) []string {
+	return strings.Split(strings.TrimRight(raw, " \n"), "\n")
+}
+
 func dashboard(client string) error {
 	if client == "" {
 		client, _ = tm("display-message", "-p", "#{client_name}")
@@ -137,15 +165,49 @@ func dashboard(client string) error {
 		case *tcell.EventResize:
 			screen.Sync()
 		case *tcell.EventKey:
-			switch e.Key() {
+			key := e.Key()
+			if key == tcell.KeyRune {
+				switch e.Rune() {
+				case 'h':
+					key = tcell.KeyLeft
+				case 'j':
+					key = tcell.KeyDown
+				case 'k':
+					key = tcell.KeyUp
+				case 'l':
+					key = tcell.KeyRight
+				}
+			}
+			switch key {
 			case tcell.KeyEscape, tcell.KeyCtrlC:
 				return nil
+			case tcell.KeyLeft:
+				v.previewLeft = max(0, v.previewLeft-1)
+			case tcell.KeyRight:
+				v.previewLeft++
+			case tcell.KeyTab:
+				if v.previewLines != nil {
+					v.resetPreview()
+				} else if v.selected < len(v.rows) {
+					raw, err := tm("capture-pane", "-p", "-S", "-", "-t", v.rows[v.selected].ID)
+					if err != nil {
+						v.message = err.Error()
+					} else {
+						v.previewLines = previewRows(raw)
+					}
+				}
 			case tcell.KeyUp:
-				if v.selected > 0 {
+				if v.previewLines != nil {
+					v.previewUp++
+				} else if v.selected > 0 {
+					v.resetPreview()
 					v.selected--
 				}
 			case tcell.KeyDown:
-				if v.selected+1 < len(v.rows) {
+				if v.previewLines != nil {
+					v.previewUp = max(0, v.previewUp-1)
+				} else if v.selected+1 < len(v.rows) {
+					v.resetPreview()
 					v.selected++
 				}
 			case tcell.KeyEnter:

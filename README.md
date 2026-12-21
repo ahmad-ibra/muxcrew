@@ -44,7 +44,9 @@ On macOS, allow notifications for **Script Editor** if prompted. The system noti
 
 | Key | Action |
 | --- | --- |
-| ↑ / ↓ | Select an agent and preview its pane |
+| j / k or ↓ / ↑ | Select the next or previous agent |
+| h / l or ← / → | Pan left or right in the pane preview |
+| Tab | Open a snapshot of the selected pane’s scrollback. Use h/j/k/l or the arrow keys to scroll. Press Tab again to return to the live picker. |
 | Enter | Switch the invoking client to the selected window and pane |
 | r | Interact with the actual agent in the popup, including its native approval dialog. Use prefix + d to return to the picker. |
 | 0–9 | Jump to an agent in that numbered window of the invoking session |
