@@ -150,4 +150,4 @@ func rank(s string) int {
 	}
 	return 3
 }
-func preview(id string) (string, error) { return tm("capture-pane", "-p", "-t", id) }
+func preview(id string) (string, error) { return tm("capture-pane", "-p", "-e", "-t", id) }

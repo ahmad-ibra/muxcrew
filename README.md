@@ -2,7 +2,7 @@
 
 Manage Claude Code and Codex by their **tmux window names**. Press **prefix + g** to open a live picker. A waiting agent rises to the top; the preview shows its terminal. Notifications name the window at the time of the alert, including after a rename.
 
-![MuxCrew picker showing three agent windows and a pending input request](docs/picker.png)
+![MuxCrew picker showing five color-coded agent states and a pending input request](docs/picker.png)
 
 ### Install
 
@@ -36,7 +36,15 @@ Use a current Claude Code and Codex CLI with command-hook support. Review and tr
 
 After setup, type `codex` in each tmux window. The installer adds `thread-id` to Codex’s terminal title and keeps your other title items. MuxCrew matches the conversation ID from each hook to the foreground Codex pane, including when several windows share a repository and the default Codex daemon. The picker and alerts use your tmux **window names**. If no pane or multiple panes match, the event is skipped. After upgrading from an earlier version, rerun `muxcrew hooks install`. A Codex client started before setup may need to resume the conversation to use the new title configuration. `muxcrew hooks remove` removes the title item added by setup.
 
-Tool approval and question events set **Needs input**. A stop event means **Finished** for the current turn. A new prompt sets **Working** again. A newly started session, an interrupted turn, or a turn that stops on an error shows **Idle**. MuxCrew lists agents that are already running without hooks as **Tracking** until their first hook event. A pane is listed when its foreground process is named `claude`, `claude-code`, `codex`, or `codex-cli`; an agent started through a wrapper that reports another process name, such as `node`, is not listed. A pane running several background jobs is represented by its foreground agent.
+| Picker status | Color | Meaning |
+| --- | --- | --- |
+| Needs input | Amber | The agent has requested approval or asked a question. |
+| Finished | Green | The current turn completed. |
+| Working | Blue | The agent is processing a prompt. |
+| Tracking | Lavender | MuxCrew found the agent and is waiting for its first status event. |
+| Idle | Slate | The session started, or the turn stopped after an interruption or error. |
+
+A pane is listed when its foreground process is named `claude`, `claude-code`, `codex`, or `codex-cli`; an agent started through a wrapper that reports another process name, such as `node`, is not listed. A pane running several background jobs is represented by its foreground agent.
 
 On macOS, allow notifications for **Script Editor** if prompted. The system notification uses the default sound for input and **Pop** for a finished turn. On macOS and Linux, tmux also displays alerts in attached clients.
 
@@ -46,9 +54,9 @@ On macOS, allow notifications for **Script Editor** if prompted. The system noti
 | --- | --- |
 | j / k or ↓ / ↑ | Select the next or previous agent |
 | h / l or ← / → | Pan left or right in the pane preview |
-| Tab | Open a snapshot of the selected pane’s scrollback. Use h/j/k/l or the arrow keys to scroll. Press Tab again to return to the live picker. |
+| Tab | Open a snapshot of the selected pane’s scrollback, with its terminal colors. Use h/j/k/l or the arrow keys to scroll. Press Tab again to return to the live picker. |
 | Enter | Switch the invoking client to the selected window and pane |
-| r | Interact with the actual agent in the popup, including its native approval dialog. Use prefix + d to return to the picker. |
+| r | Interact with the actual agent in the popup, including its native approval dialog. Press **F12** to return to the picker. |
 | 0–9 | Jump to an agent in that numbered window of the invoking session |
 | q / Escape | Close the picker |
 
