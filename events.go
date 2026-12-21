@@ -1,0 +1,230 @@
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"syscall"
+)
+
+type event struct {
+	Kind    string `json:"hook_event_name"`
+	Tool    string `json:"tool_name"`
+	Type    string `json:"notification_type"`
+	AgentID string `json:"agent_id"`
+}
+
+func (e event) state() string {
+	if e.AgentID != "" {
+		return ""
+	}
+	switch e.Kind {
+	case "SessionStart", "Interrupt", "StopFailure":
+		return "Idle"
+	case "UserPromptSubmit", "PostToolUse":
+		return "Working"
+	case "PreToolUse":
+		switch strings.ToLower(e.Tool) {
+		case "askuserquestion", "exitplanmode", "request_user_input":
+			return "Needs input"
+		}
+		return "Working"
+	case "PermissionRequest", "Elicitation":
+		return "Needs input"
+	case "Notification":
+		switch e.Type {
+		case "permission_prompt", "agent_needs_input", "elicitation_dialog", "elicitation_url_dialog":
+			return "Needs input"
+		}
+	case "Stop":
+		return "Finished"
+	case "SessionEnd":
+		return "Tracking"
+	}
+	return ""
+}
+func record(agent string, r io.Reader) error {
+	id := os.Getenv("TMUX_PANE")
+	if id == "" || os.Getenv("TMUX") == "" {
+		return nil
+	}
+	var e event
+	if err := json.NewDecoder(io.LimitReader(r, 16<<20)).Decode(&e); err != nil {
+		return err
+	}
+	state := e.state()
+	if state == "" {
+		return nil
+	}
+	rows, err := inventory()
+	if err != nil {
+		return err
+	}
+	for _, p := range rows {
+		if p.ID == id && strings.EqualFold(p.Agent, agent) {
+			_, err = tm("set-option", "-p", "-t", id, "@muxcrew_hook", fmt.Sprintf("%s:%d:%s", p.Agent, p.PID, state))
+			if err == nil && p.State != state && (state == "Needs input" || state == "Finished") {
+				notify(p, state)
+			}
+			return err
+		}
+	}
+	return nil
+}
+
+type hookGroup struct {
+	Hooks []map[string]string `json:"hooks"`
+}
+
+var hookEvents = map[string][]string{
+	"claude": {"SessionStart", "UserPromptSubmit", "PreToolUse", "PermissionRequest", "Notification", "PostToolUse", "Stop", "StopFailure", "SessionEnd"},
+	"codex":  {"SessionStart", "UserPromptSubmit", "PreToolUse", "PermissionRequest", "PostToolUse", "Stop", "Interrupt"},
+}
+
+func shellQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", "'\"'\"'") + "'" }
+func configureHooks(install bool) error {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return err
+	}
+	for _, agent := range []string{"claude", "codex"} {
+		dir := filepath.Join(home, "."+agent)
+		file := "settings.json"
+		env := "CLAUDE_CONFIG_DIR"
+		if agent == "codex" {
+			file = "hooks.json"
+			env = "CODEX_HOME"
+		}
+		if custom := os.Getenv(env); custom != "" {
+			dir = custom
+		}
+		path := filepath.Join(dir, file)
+		if !install {
+			if _, err := os.Stat(path); os.IsNotExist(err) {
+				continue
+			}
+		}
+		if err := os.MkdirAll(dir, 0700); err != nil {
+			return err
+		}
+		if err := editHooks(path, agent, install); err != nil {
+			return fmt.Errorf("%s: %w", path, err)
+		}
+		fmt.Println(path)
+	}
+	return nil
+}
+func editHooks(path, agent string, install bool) error {
+	// Keep symlink-managed dotfiles linked to their original destination.
+	if resolved, err := filepath.EvalSymlinks(path); err == nil {
+		path = resolved
+	} else if !os.IsNotExist(err) {
+		return err
+	} else if info, _ := os.Lstat(path); info != nil {
+		return fmt.Errorf("refusing to replace dangling symlink")
+	}
+	dir := filepath.Dir(path)
+	lock, err := os.Open(dir)
+	if err != nil {
+		return err
+	}
+	defer lock.Close()
+	if err = syscall.Flock(int(lock.Fd()), syscall.LOCK_EX); err != nil {
+		return err
+	}
+	doc := map[string]json.RawMessage{}
+	perm := os.FileMode(0600)
+	old, err := os.ReadFile(path)
+	if err == nil {
+		if err = json.Unmarshal(old, &doc); err != nil {
+			return err
+		}
+		info, err := os.Stat(path)
+		if err != nil {
+			return err
+		}
+		perm = info.Mode().Perm()
+	} else if !os.IsNotExist(err) {
+		return err
+	}
+	if doc == nil {
+		return fmt.Errorf("expected JSON object")
+	}
+	groups := map[string][]json.RawMessage{}
+	if raw := doc["hooks"]; raw != nil {
+		if err = json.Unmarshal(raw, &groups); err != nil {
+			return err
+		}
+		if groups == nil {
+			return fmt.Errorf("expected hooks object")
+		}
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	const marker = " # muxcrew-managed"
+	command := shellQuote(exe) + " event " + agent + marker
+	changed := false
+	for _, kind := range hookEvents[agent] {
+		previous := groups[kind]
+		remaining := []json.RawMessage{}
+		for _, raw := range previous {
+			var g struct {
+				Hooks []struct {
+					Command string `json:"command"`
+				} `json:"hooks"`
+			}
+			if json.Unmarshal(raw, &g) == nil && len(g.Hooks) == 1 && strings.HasSuffix(g.Hooks[0].Command, marker) {
+				continue
+			}
+			remaining = append(remaining, raw)
+		}
+		if install {
+			entry, _ := json.Marshal(hookGroup{[]map[string]string{{"type": "command", "command": command}}})
+			remaining = append(remaining, entry)
+		}
+		before, _ := json.Marshal(previous)
+		after, _ := json.Marshal(remaining)
+		if len(previous) == 0 && len(remaining) == 0 || string(before) == string(after) {
+			continue
+		}
+		changed = true
+		if len(remaining) == 0 {
+			delete(groups, kind)
+		} else {
+			groups[kind] = remaining
+		}
+	}
+	if !changed {
+		return nil
+	}
+	if len(groups) == 0 {
+		delete(doc, "hooks")
+	} else {
+		doc["hooks"], _ = json.Marshal(groups)
+	}
+	data, err := json.MarshalIndent(doc, "", "  ")
+	if err != nil {
+		return err
+	}
+	f, err := os.CreateTemp(dir, ".muxcrew-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(f.Name())
+	if err = f.Chmod(perm); err == nil {
+		_, err = f.Write(append(data, '\n'))
+	}
+	closeErr := f.Close()
+	if err != nil {
+		return err
+	}
+	if closeErr != nil {
+		return closeErr
+	}
+	return os.Rename(f.Name(), path)
+}
