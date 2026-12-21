@@ -4,7 +4,9 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"os/signal"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/gdamore/tcell/v2"
@@ -203,6 +205,9 @@ func interact(p Pane) error {
 		return err
 	}
 	defer tm("kill-session", "-t", id)
+	signals := make(chan os.Signal, 1)
+	signal.Notify(signals, syscall.SIGHUP, syscall.SIGTERM)
+	defer signal.Stop(signals)
 	if _, err = tm("select-window", "-t", id+":"+p.Index); err != nil {
 		return err
 	}
@@ -218,5 +223,17 @@ func interact(p Pane) error {
 			attach.Env = append(attach.Env, v)
 		}
 	}
-	return attach.Run()
+	if err = attach.Start(); err != nil {
+		return err
+	}
+	done := make(chan error, 1)
+	go func() { done <- attach.Wait() }()
+	select {
+	case err = <-done:
+		return err
+	case <-signals:
+		tm("kill-session", "-t", id)
+		os.Exit(1)
+		return nil
+	}
 }

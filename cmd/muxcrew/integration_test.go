@@ -163,7 +163,18 @@ func TestLiveTmux(t *testing.T) {
 	if run("tmux", "display-message", "-p", "-t", id, "#{pane_dead}") != "0" {
 		t.Fatal("original agent exited")
 	}
-	run("tmux", "send-keys", "-t", picker, "q")
+	// Closing the picker's terminal mid-interaction must not strand the grouped session.
+	run("tmux", "send-keys", "-t", picker, "r")
+	wait(func() bool {
+		return strings.Contains(run("tmux", "list-sessions", "-F", "#{session_name}"), interactionPrefix)
+	})
+	run("tmux", "kill-pane", "-t", picker)
+	wait(func() bool {
+		return !strings.Contains(run("tmux", "list-sessions", "-F", "#{session_name}"), interactionPrefix)
+	})
+	if run("tmux", "display-message", "-p", "-t", id, "#{pane_dead}") != "0" {
+		t.Fatal("original agent exited")
+	}
 }
 func TestHooksPreserveOtherTools(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "settings.json")
