@@ -6,7 +6,7 @@ Manage Claude Code and Codex by their **tmux window names**. Press **prefix + g*
 
 ### Install
 
-Requires tmux 3.4 or newer on macOS or Linux. For a source install, clone the repository and build with Go 1.24 or newer:
+Requires tmux 3.4 or newer on macOS or Linux. For a source install, clone the repository and build with Go 1.27.3 or newer:
 
 ```sh
 git clone https://github.com/ahmad-ibra/muxcrew ~/.tmux/plugins/muxcrew
