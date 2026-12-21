@@ -139,11 +139,15 @@ func (v *view) draw() {
 		}
 	}
 	v.line(1, h-2, w, v.message, plain.Foreground(tcell.ColorYellow))
-	help := "j/k select  h/l pan  Tab scrollback  Enter jump  r interact  0–9 window  q close"
+	hints := []string{"j/k select", "h/l pan", "Tab scrollback", "Enter jump", "r interact", "0–9 window", "q close"}
 	if v.previewLines != nil {
-		help = "h/j/k/l scroll  Tab back  Enter jump  r interact  q close"
+		hints = []string{"h/j/k/l scroll", "Tab back", "Enter jump", "r interact", "q close"}
 	}
-	v.line(1, h-1, w, help, accent)
+	// Narrow popups drop hints from the right but always keep the exit.
+	for len(hints) > 1 && runewidth.StringWidth(strings.Join(hints, "  ")) > w-1 {
+		hints = append(hints[:len(hints)-2], hints[len(hints)-1])
+	}
+	v.line(1, h-1, w, strings.Join(hints, "  "), accent)
 	s.Show()
 }
 func dashboard(client string) error {
@@ -248,6 +252,7 @@ func dashboard(client string) error {
 					if err != nil {
 						v.message = err.Error()
 					}
+					v.resetPreview()
 					v.refresh()
 				case r >= '0' && r <= '9':
 					for _, p := range v.rows {
@@ -295,10 +300,9 @@ func interact(p Pane) error {
 	if _, err = tm("select-pane", "-t", p.ID); err != nil {
 		return err
 	}
-	// A session-specific key table keeps F12 available even while an agent is
-	// reading input. Ordinary tmux clients keep their own root bindings.
-	if _, err = tm("bind-key", "-T", "muxcrew-interact", "F12", "detach-client", ";",
-		"set-option", "-t", id, "key-table", "muxcrew-interact", ";",
+	// A root binding keeps F12 available even while an agent is reading input,
+	// and leaves mouse and other root bindings working. Elsewhere F12 passes through.
+	if _, err = tm("bind-key", "-n", "F12", "if-shell", "-F", "#{m:"+interactionPrefix+"*,#{session_name}}", "detach-client", "send-keys F12", ";",
 		"set-option", "-t", id, "status", "on", ";",
 		"set-option", "-t", id, "status-style", "fg=#dbe1ec,bg=#263142", ";",
 		"set-option", "-t", id, "status-format[0]", "#[bold,fg=#76d6d2] F12  Back to picker   #[default]MuxCrew · Interactive · #{window_name}"); err != nil {

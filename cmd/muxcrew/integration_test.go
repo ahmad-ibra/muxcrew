@@ -218,17 +218,26 @@ func TestLiveTmux(t *testing.T) {
 			return false
 		})
 	}
-	run("tmux", "send-keys", "-t", picker, "Tab", "r")
+	// Interact straight from the scrollback snapshot.
+	run("tmux", "send-keys", "-t", picker, "r")
 	wait(func() bool {
 		return strings.Contains(run("tmux", "capture-pane", "-p", "-t", picker), "F12  Back to picker")
+	})
+	// Root-table bindings keep working inside the interactive popup.
+	run("tmux", "bind-key", "-n", "F5", "set-option", "-g", "@muxcrew_test_root", "seen")
+	run("tmux", "send-keys", "-t", picker, "F5")
+	wait(func() bool {
+		return run("tmux", "show-options", "-gqv", "@muxcrew_test_root") == "seen"
 	})
 	run("tmux", "send-keys", "-t", picker, "-l", "sample input")
 	wait(func() bool {
 		return strings.Contains(run("tmux", "capture-pane", "-p", "-t", id), "sample input")
 	})
 	run("tmux", "send-keys", "-t", picker, "F12")
+	// Returning shows the live pane rather than the earlier snapshot.
 	wait(func() bool {
-		return strings.Contains(run("tmux", "capture-pane", "-p", "-t", picker), "Pane preview")
+		capture := run("tmux", "capture-pane", "-p", "-t", picker)
+		return strings.Contains(capture, "Pane preview") && !strings.Contains(capture, "(scrollback)")
 	})
 	run("tmux", "send-keys", "-t", picker, "r")
 	wait(func() bool {

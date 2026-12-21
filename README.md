@@ -64,4 +64,4 @@ From a shell, `muxcrew list` prints each window name, agent, state, and tmux tar
 
 ### Remove
 
-Run `muxcrew hooks remove` using the installed binary, remove the plugin line from your tmux configuration, and unbind the picker with `tmux unbind-key g`. You can then delete the plugin checkout and binary. Your agent sessions continue running.
+Run `muxcrew hooks remove` using the installed binary, remove the plugin line from your tmux configuration, and unbind the picker with `tmux unbind-key g` and its interactive-mode key with `tmux unbind-key -n F12`. You can then delete the plugin checkout and binary. Your agent sessions continue running.

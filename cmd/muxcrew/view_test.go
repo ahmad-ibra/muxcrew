@@ -1,6 +1,7 @@
 package main
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/gdamore/tcell/v2"
@@ -35,6 +36,29 @@ func TestPickerStatusColors(t *testing.T) {
 		_, _, style, _ = screen.GetContent(41, 3+i)
 		if normalFG, normalBG, _ := style.Decompose(); normalFG != fg || normalBG == selectedBG {
 			t.Fatalf("selection changed the status color or failed to highlight %s", p.State)
+		}
+	}
+}
+
+func TestHelpKeepsExitHintOnNarrowPopups(t *testing.T) {
+	screen := tcell.NewSimulationScreen("UTF-8")
+	if err := screen.Init(); err != nil {
+		t.Fatal(err)
+	}
+	defer screen.Fini()
+	for _, snapshot := range [][]previewLine{nil, {}} {
+		for _, width := range []int{120, 81, 66, 40, 20} {
+			screen.SetSize(width, 24)
+			v := view{screen: screen, previewLines: snapshot}
+			v.draw()
+			var help strings.Builder
+			for x := 0; x < width; x++ {
+				r, _, _, _ := screen.GetContent(x, 23)
+				help.WriteRune(r)
+			}
+			if !strings.HasSuffix(strings.TrimSpace(help.String()), "q close") {
+				t.Fatalf("width %d (scrollback %v) help %q does not end with the exit hint", width, snapshot != nil, help.String())
+			}
 		}
 	}
 }
