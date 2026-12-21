@@ -78,7 +78,7 @@ func TestLiveTmux(t *testing.T) {
 	id := run("tmux", "display-message", "-p", "-t", "dev:one", "#{pane_id}")
 	t.Setenv("TMUX_PANE", id)
 
-	run("sh", "muxcrew.tmux")
+	run("sh", filepath.Join("..", "..", "muxcrew.tmux"))
 	if keys := run("tmux", "list-keys", "-T", "prefix", "g"); !strings.Contains(keys, "display-popup") {
 		t.Fatal(keys)
 	}

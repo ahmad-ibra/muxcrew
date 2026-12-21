@@ -11,7 +11,7 @@ Requires tmux 3.4 or newer on macOS or Linux. For a source install, clone the re
 ```sh
 git clone https://github.com/ahmad-ibra/muxcrew ~/.tmux/plugins/muxcrew
 cd ~/.tmux/plugins/muxcrew
-go build -o bin/muxcrew .
+go build -o bin/muxcrew ./cmd/muxcrew
 ```
 
 Tagged [releases](https://github.com/ahmad-ibra/muxcrew/releases) contain binaries for macOS and Linux on arm64 and amd64. To use one, extract its `muxcrew` binary into the clone’s `bin/` directory or onto the tmux server’s PATH.
