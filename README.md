@@ -46,7 +46,7 @@ After setup, type `codex` in each tmux window. The installer adds `thread-id` to
 
 A pane is listed when its foreground process is named `claude`, `claude-code`, `codex`, or `codex-cli`; an agent started through a wrapper that reports another process name, such as `node`, is not listed. A pane running several background jobs is represented by its foreground agent.
 
-On macOS, allow notifications for **Script Editor** if prompted. The system notification uses the default sound for input and **Pop** for a finished turn. On macOS and Linux, tmux also displays alerts in attached clients.
+On macOS, the system notification uses the default sound for input and **Pop** for a finished turn. When [terminal-notifier](https://github.com/julienXX/terminal-notifier) is on the hook’s PATH, clicking the notification switches an attached tmux client to the originating pane, including after a window rename, and raises its terminal application. If that pane has closed, its agent has been replaced, or no client is attached, a second notification states the reason. Without terminal-notifier, the notification comes from **Script Editor** and has no click action. Allow notifications for whichever of the two is used if prompted. On macOS and Linux, tmux also displays alerts in attached clients.
 
 ### Work through waiting agents
 
@@ -59,6 +59,8 @@ In the picker, waiting rows show the age and the question or approval descriptio
 The preview header shows when MuxCrew received the last hook for that agent. **Pane detected · awaiting first hook** means discovery succeeded and the current conversation has yet to send a status event. Older events recorded before this feature can show **time unavailable** until the next hook.
 
 ### Use the picker
+
+The picker opens with the agent in your current pane selected. From any other pane it opens on the first row.
 
 | Key | Action |
 | --- | --- |
