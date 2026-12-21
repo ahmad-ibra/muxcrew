@@ -230,7 +230,7 @@ func editHooks(path, agent string, install bool) error {
 			return fmt.Errorf("expected hooks object")
 		}
 	}
-	exe, err := executablePath()
+	exe, err := os.Executable()
 	if err != nil {
 		return err
 	}

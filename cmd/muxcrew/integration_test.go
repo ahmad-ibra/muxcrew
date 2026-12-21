@@ -432,6 +432,7 @@ func TestLiveTmux(t *testing.T) {
 		clickFile := filepath.Join(dir, "click action")
 		t.Setenv("MUXCREW_CLICK_LOG", clickFile)
 		stub := `#!/bin/sh
+printf '%s\n' "$@" > "$MUXCREW_CLICK_LOG.args"
 while [ "$#" -gt 0 ]; do
     if [ "$1" = -execute ]; then printf '%s' "$2" > "$MUXCREW_CLICK_LOG"; exit 0; fi
     shift
@@ -446,6 +447,14 @@ exit 1
 			action, err := os.ReadFile(clickFile)
 			if err != nil {
 				t.Fatal(err)
+			}
+			argv, err := os.ReadFile(clickFile + ".args")
+			if err != nil {
+				t.Fatal(err)
+			}
+			sound := map[string]string{"Stop": "Pop", "PermissionRequest": "default"}[kind]
+			if !strings.Contains("\n"+string(argv), "\n-sound\n"+sound+"\n") {
+				t.Fatalf("%s notification sound: %s", kind, argv)
 			}
 			run("tmux", "rename-window", "-t", two, "renamed after delivery")
 			run("tmux", "select-window", "-t", lobby)

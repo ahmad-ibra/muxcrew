@@ -18,7 +18,7 @@ func (s server) clickableNotification(p Pane, state, sound string) bool {
 	if err != nil {
 		return false
 	}
-	exe, err := executablePath()
+	exe, err := os.Executable()
 	if err != nil {
 		return false
 	}
@@ -115,29 +115,10 @@ func activateTerminal(pid int) {
 			return
 		}
 		path := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(raw), parts[0]))
-		if app, _, ok := strings.Cut(path, ".app/Contents/MacOS/"); ok && filepath.IsAbs(app) {
+		if app, _, ok := strings.Cut(path, ".app/Contents/"); ok && filepath.IsAbs(app) {
 			_, _ = cmd("open", "-a", app+".app")
 			return
 		}
 		pid, _ = strconv.Atoi(parts[0])
 	}
-}
-
-// Commands persisted in notifications, hooks and snooze timers must survive
-// an upgrade. On systems where os.Executable resolves a versioned symlink,
-// retain the invocation path when it points at the same executable.
-func executablePath() (string, error) {
-	exe, err := os.Executable()
-	if err != nil {
-		return "", err
-	}
-	path, err := exec.LookPath(os.Args[0])
-	if err == nil && filepath.IsAbs(path) {
-		actual, err1 := os.Stat(exe)
-		invoked, err2 := os.Stat(path)
-		if err1 == nil && err2 == nil && os.SameFile(actual, invoked) {
-			return path, nil
-		}
-	}
-	return exe, nil
 }
