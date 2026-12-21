@@ -5,6 +5,7 @@ go 1.27.3
 require (
 	github.com/gdamore/tcell/v2 v2.8.1
 	github.com/mattn/go-runewidth v0.0.16
+	github.com/pelletier/go-toml/v2 v2.2.4
 )
 
 require (

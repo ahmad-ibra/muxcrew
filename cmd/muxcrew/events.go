@@ -12,10 +12,11 @@ import (
 )
 
 type event struct {
-	Kind    string `json:"hook_event_name"`
-	Tool    string `json:"tool_name"`
-	Type    string `json:"notification_type"`
-	AgentID string `json:"agent_id"`
+	SessionID string `json:"session_id"`
+	Kind      string `json:"hook_event_name"`
+	Tool      string `json:"tool_name"`
+	Type      string `json:"notification_type"`
+	AgentID   string `json:"agent_id"`
 }
 
 func (e event) state() string {
@@ -49,7 +50,7 @@ func (e event) state() string {
 }
 func record(agent string, r io.Reader) error {
 	id := os.Getenv("TMUX_PANE")
-	if id == "" || os.Getenv("TMUX") == "" {
+	if agent != "codex" && (id == "" || os.Getenv("TMUX") == "") {
 		return nil
 	}
 	var e event
@@ -61,6 +62,22 @@ func record(agent string, r io.Reader) error {
 		return nil
 	}
 	socket, _, _ := strings.Cut(os.Getenv("TMUX"), ",")
+	thread := ""
+	if agent == "codex" && e.SessionID != "" {
+		if !threadUUID.MatchString(e.SessionID) {
+			return nil
+		}
+		thread = strings.ToLower(e.SessionID)
+		var err error
+		socket, id, err = locateThread(thread)
+		if err != nil {
+			return err
+		}
+	}
+	if socket == "" || id == "" {
+		return nil
+	}
+	srv := server(socket)
 	lock, err := os.Open(filepath.Dir(socket))
 	if err != nil {
 		return err
@@ -69,16 +86,23 @@ func record(agent string, r io.Reader) error {
 	if err = syscall.Flock(int(lock.Fd()), syscall.LOCK_EX); err != nil {
 		return err
 	}
-	rows, err := inventory()
+	rows, err := srv.panes()
 	if err != nil {
 		return err
 	}
 	for _, p := range rows {
 		if p.ID == id && strings.EqualFold(p.Agent, agent) {
-			_, err = tm("set-option", "-p", "-t", id, "@muxcrew_hook", fmt.Sprintf("%s:%d:%s", p.Agent, p.PID, state))
+			value := fmt.Sprintf("%s:%d:%s", p.Agent, p.PID, state)
+			if thread != "" {
+				if !titleMatches(p.Title, thread) {
+					return nil
+				}
+				value += ":" + thread
+			}
+			_, err = srv.run("set-option", "-p", "-t", id, "@muxcrew_hook", value)
 			lock.Close()
 			if err == nil && p.State != state && (state == "Needs input" || state == "Finished") {
-				notify(p, state)
+				srv.notify(p, state)
 			}
 			return err
 		}
@@ -86,12 +110,12 @@ func record(agent string, r io.Reader) error {
 	return nil
 }
 
-func notify(p Pane, state string) {
+func (srv server) notify(p Pane, state string) {
 	title := p.Window + " · " + p.Agent
-	clients, _ := tm("list-clients", "-F", "#{client_name}")
+	clients, _ := srv.run("list-clients", "-F", "#{client_name}")
 	for _, c := range strings.Split(clients, "\n") {
 		if c != "" {
-			_, _ = tm("display-message", "-c", c, "-l", title+" · "+state)
+			_, _ = srv.run("display-message", "-c", c, "-l", title+" · "+state)
 		}
 	}
 	if runtime.GOOS == "darwin" {
@@ -131,6 +155,14 @@ func configureHooks(install bool) error {
 			dir = custom
 		}
 		path := filepath.Join(dir, file)
+		if agent == "codex" && (install || exists(dir)) {
+			if err := os.MkdirAll(dir, 0700); err != nil {
+				return err
+			}
+			if err := editTitle(filepath.Join(dir, "config.toml"), install); err != nil {
+				return fmt.Errorf("Codex terminal title: %w", err)
+			}
+		}
 		if !install {
 			if _, err := os.Stat(path); os.IsNotExist(err) {
 				continue
@@ -246,13 +278,17 @@ func editHooks(path, agent string, install bool) error {
 	if err != nil {
 		return err
 	}
-	f, err := os.CreateTemp(dir, ".muxcrew-*")
+	return atomicWrite(path, append(data, '\n'), perm)
+}
+
+func atomicWrite(path string, data []byte, perm os.FileMode) error {
+	f, err := os.CreateTemp(filepath.Dir(path), ".muxcrew-*")
 	if err != nil {
 		return err
 	}
 	defer os.Remove(f.Name())
 	if err = f.Chmod(perm); err == nil {
-		_, err = f.Write(append(data, '\n'))
+		_, err = f.Write(data)
 	}
 	closeErr := f.Close()
 	if err != nil {
