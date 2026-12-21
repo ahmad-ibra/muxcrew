@@ -262,6 +262,137 @@ func TestLiveTmux(t *testing.T) {
 	if run("tmux", "display-message", "-p", "-t", id, "#{pane_dead}") != "0" {
 		t.Fatal("original agent exited")
 	}
+	// Use an actual attached client to exercise the prefix binding and ordinary
+	// tmux window visits without borrowing the developer's tmux socket.
+	lobby := run("tmux", "new-window", "-d", "-P", "-F", "#{pane_id}", "-n", "lobby", "sleep 240")
+	run("tmux", "select-window", "-t", lobby)
+	driver := run("tmux", "new-session", "-d", "-P", "-F", "#{pane_id}", "-s", "driver", "env -u TMUX tmux -S "+shellQuote(socket)+" attach-session -t dev")
+	wait(func() bool { return run("tmux", "list-clients", "-F", "#{session_name}") == "dev" })
+	two := run("tmux", "display-message", "-p", "-t", "dev:two", "#{pane_id}")
+	externalEvent := func(agent, pane, payload string) {
+		t.Helper()
+		c := exec.Command(tool, "event", agent)
+		c.Env = append(os.Environ(), "TMUX_PANE="+pane)
+		c.Stdin = strings.NewReader(payload)
+		if out, err := c.CombinedOutput(); err != nil {
+			t.Fatalf("event: %s %v", out, err)
+		}
+	}
+	externalEvent("codex", id, `{"hook_event_name":"PermissionRequest","tool_input":{"description":"Run integration tests?"},"tool_use_id":"r1"}`)
+	externalEvent("claude", two, `{"hook_event_name":"PermissionRequest","message":"Approve release?"}`)
+	if got := run(tool, "status"); got != "2 need input" {
+		t.Fatal(got)
+	}
+	current := func() string { return run("tmux", "list-clients", "-F", "#{pane_id}") }
+	for _, want := range []string{id, two, id} {
+		run("tmux", "send-keys", "-t", driver, "C-b", "a")
+		wait(func() bool { return current() == want })
+	}
+	if got := run(tool, "status"); got != "2 need input" {
+		t.Fatal("visiting cleared an input request", got)
+	}
+	// Select the lobby so the real completion occurs in a background pane.
+	run("tmux", "select-window", "-t", lobby)
+	externalEvent("codex", id, `{"hook_event_name":"Stop"}`)
+	if got := run(tool, "status"); got != "1 needs input · 1 finished" {
+		t.Fatal(got)
+	}
+	run("tmux", "select-window", "-t", id)
+	wait(func() bool { return run(tool, "status") == "1 needs input" })
+	// A turn that ends in the pane the client is showing was seen as it happened.
+	externalEvent("codex", id, `{"hook_event_name":"UserPromptSubmit"}`)
+	externalEvent("codex", id, `{"hook_event_name":"Stop"}`)
+	if got := run(tool, "status"); got != "1 needs input" {
+		t.Fatal("visible completion counted as unseen", got)
+	}
+	// Returning with last-pane is a visit, the same as select-pane.
+	side := run("tmux", "split-window", "-d", "-P", "-F", "#{pane_id}", "-t", id, "sleep 240")
+	run("tmux", "select-pane", "-t", side)
+	externalEvent("codex", id, `{"hook_event_name":"UserPromptSubmit"}`)
+	externalEvent("codex", id, `{"hook_event_name":"Stop"}`)
+	if got := run(tool, "status"); got != "1 needs input · 1 finished" {
+		t.Fatal(got)
+	}
+	run("tmux", "last-pane", "-t", id)
+	wait(func() bool { return run(tool, "status") == "1 needs input" })
+	run("tmux", "kill-pane", "-t", side)
+	testPicker := run("tmux", "new-window", "-d", "-P", "-F", "#{pane_id}", "-n", "attention-picker", shellQuote(tool)+" view")
+	capture := func() string { return run("tmux", "capture-pane", "-p", "-t", testPicker) }
+	wait(func() bool {
+		return strings.Contains(capture(), "Approve release?") && strings.Contains(capture(), "Last hook:")
+	})
+	run("tmux", "send-keys", "-t", testPicker, "R")
+	wait(func() bool { return strings.Contains(capture(), "Rename: two") })
+	run("tmux", "send-keys", "-t", testPicker, "C-u", "discard", "Escape")
+	wait(func() bool { return !strings.Contains(capture(), "Rename:") })
+	if got := run("tmux", "display", "-p", "-t", two, "#{window_name}"); got != "two" {
+		t.Fatal("cancel renamed the window", got)
+	}
+	run("tmux", "send-keys", "-t", testPicker, "R", "C-u", "Enter")
+	wait(func() bool { return strings.Contains(capture(), "Enter a window name") })
+	const newName = "-ship #{session_name} ✓"
+	run("tmux", "send-keys", "-l", "-t", testPicker, "--", newName)
+	run("tmux", "send-keys", "-t", testPicker, "Enter")
+	wait(func() bool {
+		return run("tmux", "display", "-p", "-t", two, "#{window_name}") == newName && strings.Contains(capture(), newName)
+	})
+	if got := run(tool, "list"); !strings.Contains(got, newName+"\tClaude\tNeeds input") {
+		t.Fatal("rename changed the waiting session", got)
+	}
+	run("tmux", "send-keys", "-t", testPicker, "s", "1")
+	wait(func() bool { return strings.Contains(capture(), "snoozed 10m") && run(tool, "status") == "" })
+	rows, err := inventory()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var due int64
+	for _, p := range rows {
+		if p.ID == two {
+			due = p.Until
+		}
+	}
+	if due == 0 {
+		t.Fatal("missing snooze deadline")
+	}
+	externalEvent("claude", two, `{"hook_event_name":"PostToolUse"}`)
+	externalEvent("claude", two, `{"hook_event_name":"PermissionRequest","message":"A different request"}`)
+	before, _ := os.ReadFile(logFile)
+	run(tool, "remind", two, fmt.Sprint(due))
+	after, _ := os.ReadFile(logFile)
+	if string(before) != string(after) || run(tool, "status") != "1 needs input" {
+		t.Fatal("old timer affected a later request")
+	}
+	wait(func() bool { return strings.Contains(capture(), "A different request") })
+	run("tmux", "send-keys", "-t", testPicker, "s", "2")
+	wait(func() bool { return strings.Contains(capture(), "snoozed 30m") })
+	rows, err = inventory()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range rows {
+		if p.ID == two {
+			due = p.Until
+		}
+	}
+	run(tool, "remind", two, fmt.Sprint(due))
+	if run(tool, "status") != "1 needs input" {
+		t.Fatal("snooze did not resume")
+	}
+	if runtime.GOOS == "darwin" {
+		delivered, _ := os.ReadFile(logFile)
+		if !strings.Contains(string(delivered[len(after):]), newName+" · Claude") {
+			t.Fatal("reminder did not use the renamed window")
+		}
+		if strings.Count(string(delivered[len(after):]), "Needs input") != 1 {
+			t.Fatal("expected exactly one reminder")
+		}
+		run(tool, "remind", two, fmt.Sprint(due))
+		duplicate, _ := os.ReadFile(logFile)
+		if string(delivered) != string(duplicate) {
+			t.Fatal("reminder repeated")
+		}
+	}
+
 }
 func TestHooksPreserveOtherTools(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "settings.json")

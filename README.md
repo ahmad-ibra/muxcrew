@@ -48,6 +48,16 @@ A pane is listed when its foreground process is named `claude`, `claude-code`, `
 
 On macOS, allow notifications for **Script Editor** if prompted. The system notification uses the default sound for input and **Pop** for a finished turn. On macOS and Linux, tmux also displays alerts in attached clients.
 
+### Work through waiting agents
+
+Press **prefix + a** to jump directly to the oldest input request across the tmux server. To use another key, add `set -g @muxcrew-next-key KEY` above the plugin line. From a waiting pane, press it again to cycle through the other requests in age order. Snoozed requests rejoin the queue when their timer expires.
+
+The right side of the tmux status bar shows counts such as **2 need input · 1 finished**. The segment disappears when both counts are zero. MuxCrew raises `status-right-length` by 30 cells so the segment fits beside your existing clock. A completion in an already active pane is marked seen immediately. Visiting a finished pane clears its count. Visiting a waiting pane lets you read the question and leaves it in the queue until the agent resumes. The picker still shows **Finished** after you have seen a result.
+
+In the picker, waiting rows show the age and the question or approval description when the agent supplies one. Select a waiting row and press **s**, then **1** for 10 minutes or **2** for 30 minutes. Esc cancels. The reminder uses the normal input alert and fires only if that same request is still pending. The timer continues with the picker closed.
+
+The preview header shows when MuxCrew received the last hook for that agent. **Pane detected · awaiting first hook** means discovery succeeded and the current conversation has yet to send a status event. Older events recorded before this feature can show **time unavailable** until the next hook.
+
 ### Use the picker
 
 | Key | Action |
@@ -55,6 +65,8 @@ On macOS, allow notifications for **Script Editor** if prompted. The system noti
 | j / k or ↓ / ↑ | Select the next or previous agent |
 | h / l or ← / → | Pan left or right in the pane preview |
 | Tab | Open a snapshot of the selected pane’s scrollback, with its terminal colors. Use h/j/k/l or the arrow keys to scroll. Press Tab again to return to the live picker. |
+| R (Shift+r) | Rename the selected tmux window. Edit its current name or clear it with Ctrl-u. Enter saves and Esc cancels. The picker and future alerts use the new name. |
+| s | Snooze the selected input request |
 | Enter | Switch the invoking client to the selected window and pane |
 | r | Interact with the actual agent in the popup, including its native approval dialog. Press **F12** to return to the picker. |
 | 0–9 | Jump to an agent in that numbered window of the invoking session |
@@ -64,4 +76,4 @@ From a shell, `muxcrew list` prints each window name, agent, state, and tmux tar
 
 ### Remove
 
-Run `muxcrew hooks remove` using the installed binary, remove the plugin line from your tmux configuration, and unbind the picker with `tmux unbind-key g` and its interactive-mode key with `tmux unbind-key -n F12`. You can then delete the plugin checkout and binary. Your agent sessions continue running.
+Run `muxcrew hooks remove` using the installed binary, remove the plugin line from your tmux configuration, and unbind the picker and next-agent shortcuts with `tmux unbind-key g` and `tmux unbind-key a` (or your `@muxcrew-next-key`). Remove the interactive-mode key with `tmux unbind-key -n F12`. Remove the MuxCrew `#(… status)` segment from `status-right`, lower `status-right-length` by 30, and remove hook index `47932` from `client-attached`, `client-session-changed`, `session-window-changed`, and `window-pane-changed` with `tmux set-hook -gu 'HOOK[47932]'` (replace HOOK with each name). You can then delete the plugin checkout and binary. Your agent sessions continue running.

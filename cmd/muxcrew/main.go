@@ -4,6 +4,8 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strconv"
+	"time"
 )
 
 func main() {
@@ -17,6 +19,37 @@ func run(args []string) error {
 		args = []string{"view"}
 	}
 	switch args[0] {
+	case "status":
+		rows, err := inventory()
+		if err != nil {
+			return err
+		}
+		if label := counts(rows, time.Now().UnixNano()); label != "" {
+			fmt.Print(label + "  ")
+		}
+		return nil
+	case "next":
+		if len(args) == 2 {
+			return jumpWaiting(args[1])
+		}
+	case "visit":
+		s, err := localServer()
+		if err != nil {
+			return err
+		}
+		return visitVisible(s)
+	case "remind":
+		if len(args) == 3 {
+			until, err := strconv.ParseInt(args[2], 10, 64)
+			if err != nil {
+				return err
+			}
+			s, err := localServer()
+			if err != nil {
+				return err
+			}
+			return remind(s, args[1], until)
+		}
 	case "list":
 		rows, err := inventory()
 		if err != nil {
@@ -41,7 +74,7 @@ func run(args []string) error {
 			return configureHooks(args[1] == "install")
 		}
 	case "help", "--help", "-h":
-		fmt.Println("muxcrew list | view [client] | hooks install | hooks remove")
+		fmt.Println("muxcrew list | status | next CLIENT | view [client] | hooks install | hooks remove")
 		return nil
 	}
 	return errors.New("unknown arguments (try muxcrew help)")

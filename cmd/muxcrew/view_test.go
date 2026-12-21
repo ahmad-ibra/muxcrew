@@ -16,7 +16,7 @@ func TestPickerStatusColors(t *testing.T) {
 	screen.SetSize(66, 24)
 	v := view{screen: screen, previewLines: []previewLine{}}
 	for _, state := range []string{"Working", "Tracking", "Finished", "Needs input", "Idle"} {
-		v.rows = append(v.rows, Pane{State: state})
+		v.rows = append(v.rows, Pane{attention: attention{State: state}})
 	}
 	colors := map[tcell.Color]string{}
 	for i, p := range v.rows {

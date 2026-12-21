@@ -7,16 +7,23 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"syscall"
+	"time"
 )
 
 type event struct {
-	SessionID string `json:"session_id"`
-	Kind      string `json:"hook_event_name"`
-	Tool      string `json:"tool_name"`
-	Type      string `json:"notification_type"`
-	AgentID   string `json:"agent_id"`
+	Input     json.RawMessage `json:"tool_input"`
+	Message   string          `json:"message"`
+	Reason    string          `json:"reason"`
+	ToolID    string          `json:"tool_use_id"`
+	RequestID string          `json:"request_id"`
+	SessionID string          `json:"session_id"`
+	Kind      string          `json:"hook_event_name"`
+	Tool      string          `json:"tool_name"`
+	Type      string          `json:"notification_type"`
+	AgentID   string          `json:"agent_id"`
 }
 
 func (e event) state() string {
@@ -74,45 +81,43 @@ func record(agent string, r io.Reader) error {
 		return nil
 	}
 	srv := server(socket)
-	lock, err := os.Open(filepath.Dir(socket))
-	if err != nil {
-		return err
-	}
-	defer lock.Close()
-	if err = syscall.Flock(int(lock.Fd()), syscall.LOCK_EX); err != nil {
-		return err
-	}
-	rows, err := srv.panes()
-	if err != nil {
-		return err
-	}
-	for _, p := range rows {
-		if p.ID == id && strings.EqualFold(p.Agent, agent) {
-			value := fmt.Sprintf("%s:%d:%s", p.Agent, p.PID, state)
-			if thread != "" {
-				if !titleMatches(p.Title, thread) {
-					return nil
-				}
-				value += ":" + thread
+	var notice *Pane
+	redraw := false
+	err := srv.locked(func(rows []Pane) error {
+		for _, p := range rows {
+			if p.ID != id || !strings.EqualFold(p.Agent, agent) || thread != "" && !titleMatches(p.Title, thread) {
+				continue
 			}
-			_, err = srv.run("set-option", "-p", "-t", id, "@muxcrew_hook", value)
-			lock.Close()
-			if err == nil && p.State != state && (state == "Needs input" || state == "Finished") {
-				srv.notify(p, state)
+			next, alert := p.attention.transition(e, thread, time.Now().UnixNano())
+			if next.State == "Finished" && !next.Seen {
+				visible, _ := srv.clients("#{pane_id}")
+				next.Seen = slices.Contains(visible, id)
 			}
-			return err
+			if err := srv.save(id, next); err != nil {
+				return err
+			}
+			redraw = next.State != p.State || next.Seen != p.Seen || next.Until != p.Until
+			if alert {
+				notice = &p
+			}
+			break
 		}
+		return nil
+	})
+	if redraw {
+		srv.refresh()
 	}
-	return nil
+	if err == nil && notice != nil {
+		srv.notify(*notice, state)
+	}
+	return err
 }
 
 func (srv server) notify(p Pane, state string) {
 	title := p.Window + " · " + p.Agent
-	clients, _ := srv.run("list-clients", "-F", "#{client_name}")
-	for _, c := range strings.Split(clients, "\n") {
-		if c != "" {
-			_, _ = srv.run("display-message", "-c", c, "-l", title+" · "+state)
-		}
+	clients, _ := srv.clients("#{client_name}")
+	for _, c := range clients {
+		_, _ = srv.run("display-message", "-c", c, "-l", title+" · "+state)
 	}
 	if runtime.GOOS == "darwin" {
 		sound := "default"
