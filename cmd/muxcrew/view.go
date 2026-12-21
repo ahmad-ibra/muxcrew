@@ -23,6 +23,7 @@ type view struct {
 	previewUp, previewLeft   int
 	message, client, session string
 	snoozeTarget             *Pane
+	rename                   *renameEditor
 }
 
 func (v *view) line(x, y, limit int, s string, style tcell.Style) {
@@ -142,6 +143,12 @@ func (v *view) draw() {
 			l.draw(s, 1, y+1+i, w, v.previewLeft)
 		}
 	}
+	s.HideCursor()
+	if v.rename != nil {
+		v.drawRename(w, h, accent)
+		s.Show()
+		return
+	}
 	message := v.message
 	if v.snoozeTarget != nil {
 		message = "Snooze " + v.snoozeTarget.Window + "  ·  1: 10 min  2: 30 min  Esc: cancel"
@@ -150,10 +157,10 @@ func (v *view) draw() {
 		message = v.rows[v.selected].context(now)
 	}
 	v.line(1, h-2, w, message, plain.Foreground(tcell.ColorYellow))
-	hints := []string{"j/k select", "h/l pan", "Tab scrollback", "Enter jump", "r interact", "0–9 window", "q close"}
+	hints := []string{"j/k select", "h/l pan", "Tab scrollback", "Enter jump", "r interact", "R rename", "0–9 window", "q close"}
 
 	if v.previewLines != nil {
-		hints = []string{"h/j/k/l scroll", "Tab back", "Enter jump", "r interact", "q close"}
+		hints = []string{"h/j/k/l scroll", "Tab back", "Enter jump", "r interact", "R rename", "q close"}
 	}
 	if v.selected < len(v.rows) && v.rows[v.selected].State == "Needs input" {
 		hints = append([]string{"s snooze"}, hints...)
@@ -203,6 +210,11 @@ func dashboard(client string) error {
 		case *tcell.EventResize:
 			screen.Sync()
 		case *tcell.EventKey:
+			if v.rename != nil {
+				v.editName(e)
+				v.draw()
+				continue
+			}
 			if v.snoozeTarget != nil {
 				if e.Rune() == '1' || e.Rune() == '2' {
 					minutes := 10
@@ -271,6 +283,11 @@ func dashboard(client string) error {
 				}
 			case tcell.KeyRune:
 				switch r := e.Rune(); {
+				case r == 'R' && v.selected < len(v.rows):
+					p := v.rows[v.selected]
+					name := []rune(p.Window)
+					v.rename = &renameEditor{windowID: p.WindowID, name: name, cursor: len(name)}
+					v.message = ""
 				case r == 's' && v.selected < len(v.rows):
 					p := v.rows[v.selected]
 					if p.State == "Needs input" {

@@ -321,6 +321,24 @@ func TestLiveTmux(t *testing.T) {
 	wait(func() bool {
 		return strings.Contains(capture(), "Approve release?") && strings.Contains(capture(), "Last hook:")
 	})
+	run("tmux", "send-keys", "-t", testPicker, "R")
+	wait(func() bool { return strings.Contains(capture(), "Rename: two") })
+	run("tmux", "send-keys", "-t", testPicker, "C-u", "discard", "Escape")
+	wait(func() bool { return !strings.Contains(capture(), "Rename:") })
+	if got := run("tmux", "display", "-p", "-t", two, "#{window_name}"); got != "two" {
+		t.Fatal("cancel renamed the window", got)
+	}
+	run("tmux", "send-keys", "-t", testPicker, "R", "C-u", "Enter")
+	wait(func() bool { return strings.Contains(capture(), "Enter a window name") })
+	const newName = "-ship #{session_name} ✓"
+	run("tmux", "send-keys", "-l", "-t", testPicker, "--", newName)
+	run("tmux", "send-keys", "-t", testPicker, "Enter")
+	wait(func() bool {
+		return run("tmux", "display", "-p", "-t", two, "#{window_name}") == newName && strings.Contains(capture(), newName)
+	})
+	if got := run(tool, "list"); !strings.Contains(got, newName+"\tClaude\tNeeds input") {
+		t.Fatal("rename changed the waiting session", got)
+	}
 	run("tmux", "send-keys", "-t", testPicker, "s", "1")
 	wait(func() bool { return strings.Contains(capture(), "snoozed 10m") && run(tool, "status") == "" })
 	rows, err := inventory()
@@ -362,6 +380,9 @@ func TestLiveTmux(t *testing.T) {
 	}
 	if runtime.GOOS == "darwin" {
 		delivered, _ := os.ReadFile(logFile)
+		if !strings.Contains(string(delivered[len(after):]), newName+" · Claude") {
+			t.Fatal("reminder did not use the renamed window")
+		}
 		if strings.Count(string(delivered[len(after):]), "Needs input") != 1 {
 			t.Fatal("expected exactly one reminder")
 		}

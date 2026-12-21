@@ -13,7 +13,7 @@ import (
 )
 
 type Pane struct {
-	ID, Session, Index, Number, Window string
+	ID, WindowID, Session, Index, Number, Window string
 	attention
 	Title string
 }
@@ -97,7 +97,7 @@ func foreground(tree map[int][]process, root int) (string, int) {
 	return "", 0
 }
 
-const paneFormat = "#{pane_id}\t#{session_id}\t#{session_name}\t#{window_index}\t#{pane_index}\t#{pane_pid}\t#{pane_current_command}\t#{@muxcrew_hook}\t#{s/\t/ /:pane_title}\t#{window_name}"
+const paneFormat = "#{pane_id}\t#{session_id}\t#{session_name}\t#{window_index}\t#{pane_index}\t#{pane_pid}\t#{pane_current_command}\t#{@muxcrew_hook}\t#{s/\t/ /:pane_title}\t#{window_id}\t#{window_name}"
 
 func inventory() ([]Pane, error) {
 	return server("").panes()
@@ -115,8 +115,8 @@ func (s server) panes() ([]Pane, error) {
 	rows := []Pane{}
 	seen := map[string]bool{}
 	for _, line := range strings.Split(data, "\n") {
-		f := strings.SplitN(line, "\t", 10)
-		if len(f) != 10 || strings.HasPrefix(f[2], interactionPrefix) || seen[f[0]] {
+		f := strings.SplitN(line, "\t", 11)
+		if len(f) != 11 || strings.HasPrefix(f[2], interactionPrefix) || seen[f[0]] {
 			continue
 		}
 		root, _ := strconv.Atoi(f[5])
@@ -129,7 +129,7 @@ func (s server) panes() ([]Pane, error) {
 			continue
 		}
 		seen[f[0]] = true
-		rows = append(rows, Pane{ID: f[0], Session: f[2], Index: f[3], Number: f[4], Title: f[8], Window: clean(f[9]), attention: readAttention(f[7], a, pid, f[8])})
+		rows = append(rows, Pane{ID: f[0], Session: f[2], Index: f[3], Number: f[4], Title: f[8], WindowID: f[9], Window: clean(f[10]), attention: readAttention(f[7], a, pid, f[8])})
 	}
 	sort.SliceStable(rows, func(i, j int) bool { return rank(rows[i].State) < rank(rows[j].State) })
 	return rows, nil

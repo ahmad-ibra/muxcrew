@@ -52,7 +52,7 @@ On macOS, allow notifications for **Script Editor** if prompted. The system noti
 
 Press **prefix + a** to jump directly to the oldest input request across the tmux server. To use another key, add `set -g @muxcrew-next-key KEY` above the plugin line. From a waiting pane, press it again to cycle through the other requests in age order. Snoozed requests rejoin the queue when their timer expires.
 
-The right side of the tmux status bar shows counts such as **2 need input · 1 finished**. The segment disappears when both counts are zero. MuxCrew raises `status-right-length` by 30 cells so the segment fits beside your existing clock. Visiting a finished pane clears its count. Visiting a waiting pane lets you read the question and leaves it in the queue until the agent resumes. The picker still shows **Finished** after you have seen a result.
+The right side of the tmux status bar shows counts such as **2 need input · 1 finished**. The segment disappears when both counts are zero. MuxCrew raises `status-right-length` by 30 cells so the segment fits beside your existing clock. A completion in an already active pane is marked seen immediately. Visiting a finished pane clears its count. Visiting a waiting pane lets you read the question and leaves it in the queue until the agent resumes. The picker still shows **Finished** after you have seen a result.
 
 In the picker, waiting rows show the age and the question or approval description when the agent supplies one. Select a waiting row and press **s**, then **1** for 10 minutes or **2** for 30 minutes. Esc cancels. The reminder uses the normal input alert and fires only if that same request is still pending. The timer continues with the picker closed.
 
@@ -65,6 +65,7 @@ The preview header shows when MuxCrew received the last hook for that agent. **P
 | j / k or ↓ / ↑ | Select the next or previous agent |
 | h / l or ← / → | Pan left or right in the pane preview |
 | Tab | Open a snapshot of the selected pane’s scrollback, with its terminal colors. Use h/j/k/l or the arrow keys to scroll. Press Tab again to return to the live picker. |
+| R (Shift+r) | Rename the selected tmux window. Edit its current name or clear it with Ctrl-u. Enter saves and Esc cancels. The picker and future alerts use the new name. |
 | s | Snooze the selected input request |
 | Enter | Switch the invoking client to the selected window and pane |
 | r | Interact with the actual agent in the popup, including its native approval dialog. Press **F12** to return to the picker. |
