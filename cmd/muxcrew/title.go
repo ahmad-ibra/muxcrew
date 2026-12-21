@@ -20,6 +20,8 @@ const defaultTitle = "[" + defaultID + "\"activity\", \"thread-name\", \"project
 func exists(path string) bool { _, err := os.Stat(path); return err == nil }
 
 func editTitle(path string, install bool) error {
+	info, _ := os.Lstat(path)
+	link := info != nil && info.Mode()&os.ModeSymlink != 0
 	if resolved, err := filepath.EvalSymlinks(path); err == nil {
 		path = resolved
 	} else if _, e := os.Lstat(path); e == nil || !os.IsNotExist(err) {
@@ -40,6 +42,9 @@ func editTitle(path string, install bool) error {
 	updated, err := titleConfig(old, install)
 	if err != nil || bytes.Equal(old, updated) {
 		return err
+	}
+	if !install && len(updated) == 0 && !link {
+		return os.Remove(path)
 	}
 	perm := os.FileMode(0600)
 	if info, err := os.Stat(path); err == nil {

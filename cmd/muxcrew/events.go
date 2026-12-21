@@ -68,11 +68,7 @@ func record(agent string, r io.Reader) error {
 			return nil
 		}
 		thread = strings.ToLower(e.SessionID)
-		var err error
-		socket, id, err = locateThread(thread)
-		if err != nil {
-			return err
-		}
+		socket, id = locateThread(thread)
 	}
 	if socket == "" || id == "" {
 		return nil

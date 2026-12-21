@@ -17,8 +17,6 @@ func run(args []string) error {
 		args = []string{"view"}
 	}
 	switch args[0] {
-	case "register-server":
-		return registerServer()
 	case "list":
 		rows, err := inventory()
 		if err != nil {

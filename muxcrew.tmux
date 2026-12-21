@@ -8,7 +8,6 @@ if [ -z "$binary" ]; then
     tmux display-message "MuxCrew: install the binary first (see README)"
     exit 1
 fi
-"$binary" register-server
 # Popup commands are shell strings. Quote the path and use tmux's q: format
 # for the invoking client, even when a path contains spaces.
 quoted=$(printf '%s' "$binary" | sed "s/'/'\\\\''/g")

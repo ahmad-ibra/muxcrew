@@ -1,8 +1,6 @@
 package main
 
 import (
-	"encoding/base64"
-	"errors"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -24,50 +22,12 @@ func titleMatches(title, id string) bool {
 	return false
 }
 
-func socketRegistry() (string, error) {
-	cache, err := os.UserCacheDir()
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(cache, "muxcrew", "servers"), nil
-}
-
-// Plugin load registers nonstandard -S sockets too. The registry holds socket
-// paths only. A restarted server is discovered at the same path.
-func registerServer() error {
-	socket, err := tm("display-message", "-p", "#{socket_path}")
-	if err != nil {
-		return err
-	}
-	dir, err := socketRegistry()
-	if err != nil {
-		return err
-	}
-	if err = os.MkdirAll(dir, 0700); err != nil {
-		return err
-	}
-	return os.WriteFile(filepath.Join(dir, base64.RawURLEncoding.EncodeToString([]byte(socket))), nil, 0600)
-}
-
-func locateThread(id string) (string, string, error) {
-	dir, err := socketRegistry()
-	if err != nil {
-		return "", "", err
-	}
-	entries, err := os.ReadDir(dir)
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return "", "", err
-	}
+func locateThread(id string) (string, string) {
 	inherited, _, _ := strings.Cut(os.Getenv("TMUX"), ",")
 	sockets := []string{inherited}
 	// A daemon launched outside tmux may not inherit TMUX at all.
 	if path, err := tm("-L", "default", "display-message", "-p", "#{socket_path}"); err == nil {
 		sockets = append(sockets, path)
-	}
-	for _, e := range entries {
-		if path, err := base64.RawURLEncoding.DecodeString(e.Name()); err == nil {
-			sockets = append(sockets, string(path))
-		}
 	}
 	seen := map[string]bool{}
 	var target, pane string
@@ -75,7 +35,7 @@ func locateThread(id string) (string, string, error) {
 		if path == "" {
 			continue
 		}
-		path, err = filepath.EvalSymlinks(path)
+		path, err := filepath.EvalSymlinks(path)
 		if err != nil || seen[path] {
 			continue
 		}
@@ -89,10 +49,10 @@ func locateThread(id string) (string, string, error) {
 				continue
 			}
 			if pane != "" {
-				return "", "", nil
+				return "", ""
 			}
 			target, pane = path, p.ID
 		}
 	}
-	return target, pane, nil
+	return target, pane
 }

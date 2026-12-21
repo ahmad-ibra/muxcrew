@@ -3,6 +3,8 @@ package main
 import (
 	"bytes"
 	"github.com/pelletier/go-toml/v2"
+	"os"
+	"path/filepath"
 	"slices"
 	"testing"
 )
@@ -44,5 +46,18 @@ func TestTitleRemovalPreservesLaterEdits(t *testing.T) {
 	out, err := titleConfig(in, false)
 	if err != nil || string(out) != "[tui]\nterminal_title = [\"thread-name\", \"project-name\"]\n" {
 		t.Fatalf("unexpected %q %v", out, err)
+	}
+}
+
+// Contract: remove undoes install, so a file install created is gone again.
+func TestTitleRemovalDeletesCreatedConfig(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.toml")
+	for _, install := range []bool{true, false} {
+		if err := editTitle(path, install); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Stat(path); os.IsNotExist(err) == install {
+			t.Fatalf("install=%v: unexpected config state: %v", install, err)
+		}
 	}
 }

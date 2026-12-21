@@ -40,15 +40,18 @@ func TestLiveTmux(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer os.RemoveAll(sockDir)
-	socket := filepath.Join(sockDir, "s")
+	// A hook without TMUX probes the default socket, so keep that one isolated.
+	t.Setenv("TMUX_TMPDIR", sockDir)
+	socket := filepath.Join(sockDir, fmt.Sprintf("tmux-%d", os.Getuid()), "default")
+	if err = os.Mkdir(filepath.Dir(socket), 0700); err != nil {
+		t.Fatal(err)
+	}
 	t.Setenv("TMUX", socket+",0,0")
 	t.Setenv("TMUX_PANE", "")
 	tool := filepath.Join(bin, "muxcrew")
 	if out, err := exec.Command("go", "build", "-o", tool, ".").CombinedOutput(); err != nil {
 		t.Fatalf("build: %v %s", err, out)
 	}
-	t.Setenv("HOME", dir)
-	t.Setenv("XDG_CACHE_HOME", dir)
 	logFile := filepath.Join(dir, "notifications")
 	t.Setenv("MUXCREW_TEST_ALERT_LOG", logFile)
 	if err := os.WriteFile(filepath.Join(bin, "osascript"), []byte("#!/bin/sh\nprintf '%s\\n' \"$@\" >> \"$MUXCREW_TEST_ALERT_LOG\"\n"), 0700); err != nil {
@@ -175,7 +178,7 @@ func TestLiveTmux(t *testing.T) {
 	}
 	daemonEvent("Stop", false)
 	if !strings.Contains(run(tool, "list"), "second codex\tCodex\tFinished") {
-		t.Fatal("daemon outside tmux did not reach registered server")
+		t.Fatal("daemon outside tmux did not reach default server")
 	}
 	run("tmux", "select-pane", "-t", id, "-T", thread[:29]+"... | repo")
 	daemonEvent("UserPromptSubmit", true)
