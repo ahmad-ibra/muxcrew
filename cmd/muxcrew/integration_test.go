@@ -1,0 +1,213 @@
+package main
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+func TestMain(m *testing.M) {
+	if a := filepath.Base(os.Args[0]); a == "codex" || a == "claude" {
+		if a == "claude" {
+			fmt.Println("Would you like to run the integration tests?")
+		} else {
+			fmt.Println("Updated README and ran the test suite.")
+		}
+		time.Sleep(4 * time.Minute)
+		return
+	}
+	os.Exit(m.Run())
+}
+func TestLiveTmux(t *testing.T) {
+	if _, err := exec.LookPath("tmux"); err != nil {
+		t.Skip("requires tmux")
+	}
+	dir := t.TempDir()
+	bin := filepath.Join(dir, "bin")
+	if err := os.Mkdir(bin, 0700); err != nil {
+		t.Fatal(err)
+	}
+	// Short socket name also fits macOS sockaddr_un under long TMPDIR paths.
+	sockDir, err := os.MkdirTemp("/tmp", "muxcrew-test-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(sockDir)
+	socket := filepath.Join(sockDir, "s")
+	t.Setenv("TMUX", socket+",0,0")
+	t.Setenv("TMUX_PANE", "")
+	tool := filepath.Join(bin, "muxcrew")
+	if out, err := exec.Command("go", "build", "-o", tool, ".").CombinedOutput(); err != nil {
+		t.Fatalf("build: %v %s", err, out)
+	}
+	logFile := filepath.Join(dir, "notifications")
+	t.Setenv("MUXCREW_TEST_ALERT_LOG", logFile)
+	if err := os.WriteFile(filepath.Join(bin, "osascript"), []byte("#!/bin/sh\nprintf '%s\\n' \"$@\" >> \"$MUXCREW_TEST_ALERT_LOG\"\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+	// Use two inert foreground processes to exercise real tmux and ps discovery.
+	sleep, _ := os.Executable()
+	data, err := os.ReadFile(sleep)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, a := range []string{"codex", "claude"} {
+		if err = os.WriteFile(filepath.Join(bin, a), data, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	run := func(name string, args ...string) string {
+		t.Helper()
+		out, err := exec.Command(name, args...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("%s %v: %v %s", name, args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	run("tmux", "-S", socket, "-f", "/dev/null", "new-session", "-d", "-s", "dev", "-n", "one", filepath.Join(bin, "codex"), "240")
+	defer exec.Command("tmux", "-S", socket, "kill-server").Run()
+	run("tmux", "new-window", "-d", "-n", "two", filepath.Join(bin, "claude"), "240")
+	id := run("tmux", "display-message", "-p", "-t", "dev:one", "#{pane_id}")
+	t.Setenv("TMUX_PANE", id)
+
+	run("sh", filepath.Join("..", "..", "muxcrew.tmux"))
+	if keys := run("tmux", "list-keys", "-T", "prefix", "g"); !strings.Contains(keys, "display-popup") {
+		t.Fatal(keys)
+	}
+	event := func(kind string) error {
+		c := exec.Command(tool, "event", "codex")
+		c.Stdin = strings.NewReader(fmt.Sprintf(`{"hook_event_name":%q}`, kind))
+		if out, err := c.CombinedOutput(); err != nil {
+			return fmt.Errorf("%w %s", err, out)
+		}
+		return nil
+	}
+	wait := func(check func() bool) {
+		t.Helper()
+		for i := 0; i < 70; i++ {
+			if check() {
+				return
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+		t.Fatal("timed out waiting for agent state")
+	}
+	wait(func() bool {
+		v := run(tool, "list")
+		return strings.Contains(v, "one\tCodex") && strings.Contains(v, "two\tClaude")
+	})
+	// One prompt reaches the agent's hooks as several simultaneous events.
+	var wg sync.WaitGroup
+	failed := make(chan error, 8)
+	for i := 0; i < cap(failed); i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			failed <- event("PermissionRequest")
+		}()
+	}
+	wg.Wait()
+	close(failed)
+	for err := range failed {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if v := run(tool, "list"); !strings.Contains(v, "one\tCodex\tNeeds input") {
+		t.Fatal(v)
+	}
+	run("tmux", "rename-window", "-t", id, "release review")
+	for i := 0; i < 2; i++ {
+		if err := event("Stop"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if runtime.GOOS == "darwin" {
+		notices, err := os.ReadFile(logFile)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, msg := range []string{"one · Codex", "Needs input", "release review · Codex", "Finished"} {
+			if strings.Count(string(notices), msg) != 1 {
+				t.Fatalf("missing or duplicate %q: %s", msg, notices)
+			}
+		}
+		if !strings.Contains(string(notices), "default\n") || !strings.Contains(string(notices), "Pop\n") {
+			t.Fatalf("sound arguments: %s", notices)
+		}
+	}
+	if v := run(tool, "list"); !strings.Contains(v, "release review\tCodex\tFinished") {
+		t.Fatal(v)
+	}
+	// Launch the actual dashboard on a pty and inspect its visible output.
+	picker := run("tmux", "new-window", "-d", "-P", "-F", "#{pane_id}", "-n", "picker", shellQuote(tool)+" view")
+	wait(func() bool {
+		return strings.Contains(run("tmux", "capture-pane", "-p", "-t", picker), "release review")
+	})
+	run("tmux", "send-keys", "-t", picker, "r")
+	wait(func() bool {
+		return strings.Contains(run("tmux", "list-sessions", "-F", "#{session_name}"), interactionPrefix)
+	})
+	run("tmux", "send-keys", "-t", picker, "C-b", "d")
+	wait(func() bool {
+		return !strings.Contains(run("tmux", "list-sessions", "-F", "#{session_name}"), interactionPrefix)
+	})
+	if run("tmux", "display-message", "-p", "-t", id, "#{pane_dead}") != "0" {
+		t.Fatal("original agent exited")
+	}
+	// Closing the picker's terminal mid-interaction must not strand the grouped session.
+	run("tmux", "send-keys", "-t", picker, "r")
+	wait(func() bool {
+		return strings.Contains(run("tmux", "list-sessions", "-F", "#{session_name}"), interactionPrefix)
+	})
+	run("tmux", "kill-pane", "-t", picker)
+	wait(func() bool {
+		return !strings.Contains(run("tmux", "list-sessions", "-F", "#{session_name}"), interactionPrefix)
+	})
+	if run("tmux", "display-message", "-p", "-t", id, "#{pane_dead}") != "0" {
+		t.Fatal("original agent exited")
+	}
+}
+func TestHooksPreserveOtherTools(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "settings.json")
+	original := `{"theme":"dark","hooks":{"Stop":[{"hooks":[{"type":"command","command":"other-tool"}]}]}}`
+	if err := os.WriteFile(path, []byte(original), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, install := range []bool{true, true, false, false} {
+		if err := editHooks(path, "claude", install); err != nil {
+			t.Fatal(err)
+		}
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), "other-tool") || !strings.Contains(string(data), "\"dark\"") || strings.Contains(string(data), "muxcrew-managed") {
+		t.Fatalf("unexpected remaining hooks: %s", data)
+	}
+	// Contract: remove undoes install, so a file install created is gone again.
+	fresh := filepath.Join(t.TempDir(), "hooks.json")
+	for _, install := range []bool{true, false} {
+		if err := editHooks(fresh, "codex", install); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := os.Stat(fresh); !os.IsNotExist(err) {
+		t.Fatalf("hooks file left after removal: %v", err)
+	}
+	if err := os.WriteFile(path, []byte("broken"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := editHooks(path, "claude", true); err == nil || errors.Is(err, os.ErrNotExist) {
+		t.Fatal("expected parse error")
+	}
+}
