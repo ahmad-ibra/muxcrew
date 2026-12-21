@@ -245,7 +245,7 @@ func snooze(target Pane, minutes int) error {
 				p.Since = now.UnixNano()
 			}
 			p.Until = now.Add(time.Duration(minutes) * time.Minute).UnixNano()
-			exe, err := os.Executable()
+			exe, err := executablePath()
 			if err != nil {
 				return err
 			}

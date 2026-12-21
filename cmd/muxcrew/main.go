@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"runtime"
 	"strconv"
 	"time"
 )
@@ -19,6 +20,14 @@ func run(args []string) error {
 		args = []string{"view"}
 	}
 	switch args[0] {
+	case "focus":
+		if len(args) == 6 {
+			err := focusAlert(server(args[1]), args[2], args[3], args[4], args[5])
+			if err != nil && runtime.GOOS == "darwin" {
+				_, _ = cmd("osascript", "-e", "on run argv", "-e", "display notification (item 1 of argv) with title \"MuxCrew\"", "-e", "end run", "--", err.Error())
+			}
+			return err
+		}
 	case "status":
 		rows, err := inventory()
 		if err != nil {

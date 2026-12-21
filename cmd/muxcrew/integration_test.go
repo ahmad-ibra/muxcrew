@@ -59,6 +59,12 @@ func TestLiveTmux(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(bin, "osascript"), []byte("#!/bin/sh\nprintf '%s\\n' \"$@\" >> \"$MUXCREW_TEST_ALERT_LOG\"\n"), 0700); err != nil {
 		t.Fatal(err)
 	}
+	notifier := filepath.Join(bin, "terminal-notifier")
+	// Exercise Script Editor fallback for the first events, even on hosts
+	// where the actual notifier is installed.
+	if err := os.WriteFile(notifier, []byte("#!/bin/sh\nexit 1\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
 	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
 	// Use two inert foreground processes to exercise real tmux and ps discovery.
 	sleep, _ := os.Executable()
@@ -269,6 +275,17 @@ func TestLiveTmux(t *testing.T) {
 	driver := run("tmux", "new-session", "-d", "-P", "-F", "#{pane_id}", "-s", "driver", "env -u TMUX tmux -S "+shellQuote(socket)+" attach-session -t dev")
 	wait(func() bool { return run("tmux", "list-clients", "-F", "#{session_name}") == "dev" })
 	two := run("tmux", "display-message", "-p", "-t", "dev:two", "#{pane_id}")
+	// Use the real prefix binding. "release review" sorts before "two",
+	// but opening the picker from "two" should show its preview first.
+	run("tmux", "select-window", "-t", two)
+	run("tmux", "send-keys", "-t", driver, "C-b", "g")
+	attachedView := func() string { return run("tmux", "capture-pane", "-p", "-t", driver) }
+	wait(func() bool { return strings.Contains(attachedView(), "Pane preview · two") })
+	run("tmux", "send-keys", "-t", driver, "k")
+	wait(func() bool { return strings.Contains(attachedView(), "Pane preview · release review") })
+	run("tmux", "send-keys", "-t", driver, "q")
+	wait(func() bool { return !strings.Contains(attachedView(), "Pane preview") })
+	run("tmux", "select-window", "-t", lobby)
 	externalEvent := func(agent, pane, payload string) {
 		t.Helper()
 		c := exec.Command(tool, "event", agent)
@@ -316,6 +333,7 @@ func TestLiveTmux(t *testing.T) {
 	run("tmux", "last-pane", "-t", id)
 	wait(func() bool { return run(tool, "status") == "1 needs input" })
 	run("tmux", "kill-pane", "-t", side)
+	run("tmux", "select-window", "-t", lobby)
 	testPicker := run("tmux", "new-window", "-d", "-P", "-F", "#{pane_id}", "-n", "attention-picker", shellQuote(tool)+" view")
 	capture := func() string { return run("tmux", "capture-pane", "-p", "-t", testPicker) }
 	wait(func() bool {
@@ -391,6 +409,71 @@ func TestLiveTmux(t *testing.T) {
 		if string(delivered) != string(duplicate) {
 			t.Fatal("reminder repeated")
 		}
+	}
+
+	// Deliver both notifications to a recording desktop backend, then execute
+	// the emitted click action with no inherited tmux or interactive PATH.
+	serverPID := run("tmux", "display", "-p", "#{pid}")
+	target := func() Pane {
+		rows, err := inventory()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, p := range rows {
+			if p.ID == two {
+				return p
+			}
+		}
+		t.Fatal("missing target")
+		return Pane{}
+	}
+	agentPID := fmt.Sprint(target().PID)
+	if runtime.GOOS == "darwin" {
+		clickFile := filepath.Join(dir, "click action")
+		t.Setenv("MUXCREW_CLICK_LOG", clickFile)
+		stub := `#!/bin/sh
+while [ "$#" -gt 0 ]; do
+    if [ "$1" = -execute ]; then printf '%s' "$2" > "$MUXCREW_CLICK_LOG"; exit 0; fi
+    shift
+done
+exit 1
+`
+		if err := os.WriteFile(notifier, []byte(stub), 0700); err != nil {
+			t.Fatal(err)
+		}
+		for _, kind := range []string{"Stop", "PermissionRequest"} {
+			externalEvent("claude", two, fmt.Sprintf(`{"hook_event_name":%q}`, kind))
+			action, err := os.ReadFile(clickFile)
+			if err != nil {
+				t.Fatal(err)
+			}
+			run("tmux", "rename-window", "-t", two, "renamed after delivery")
+			run("tmux", "select-window", "-t", lobby)
+			c := exec.Command("/bin/sh", "-c", string(action))
+			c.Env = []string{"PATH=/usr/bin:/bin", "HOME=" + os.Getenv("HOME")}
+			if out, err := c.CombinedOutput(); err != nil {
+				t.Fatalf("notification action: %s %v", out, err)
+			}
+			if current() != two {
+				t.Fatal("notification clicked the wrong pane")
+			}
+			if err = os.Remove(clickFile); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	run("tmux", "select-window", "-t", lobby)
+	run(tool, "focus", socket, serverPID, two, agentPID, "")
+	if current() != two {
+		t.Fatal("could not navigate from the alert")
+	}
+	run("tmux", "select-window", "-t", lobby)
+	if err := focusAlert(server(socket), "other-server", two, agentPID, ""); err == nil || current() != lobby {
+		t.Fatal("stale alert switched clients")
+	}
+	run("tmux", "kill-pane", "-t", two)
+	if err := focusAlert(server(socket), serverPID, two, agentPID, ""); err == nil || current() != lobby {
+		t.Fatal("closed pane alert switched clients")
 	}
 
 }
