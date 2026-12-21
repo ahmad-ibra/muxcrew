@@ -20,7 +20,7 @@ printf 'run-shell "%s/share/muxcrew/muxcrew.tmux"\n' "$(brew --prefix muxcrew)"
 
 Run `tmux source-file ~/.tmux.conf`. Start or resume `codex` or `claude` inside tmux and trust the MuxCrew hooks when prompted. In Codex, check `/hooks` and keep `thread-id` in the terminal title so sessions sharing a daemon can be identified.
 
-**Migrating from source?** Remove the old MuxCrew plugin line, manual picker binding, and any MuxCrew symlink shadowing Homebrew. Run `muxcrew hooks install` with the Homebrew binary.
+**Migrating from source?** Remove the old MuxCrew plugin line, manual picker binding, and any MuxCrew symlink shadowing Homebrew. Run `muxcrew hooks install` with the Homebrew binary. After reloading the config, the running server still holds the old status segment: check `tmux show -gv status-right` and set it again without the old `#(... status)` entry, as in [live removal](docs/remove.md).
 
 ## Keys
 

@@ -4,7 +4,6 @@ class Muxcrew < Formula
   url "https://github.com/ahmad-ibra/muxcrew.git", revision: "7d91abe25943f77c39b58fd03d789f07846472dd"
   version "0.1.0"
   license "MIT"
-  head "https://github.com/ahmad-ibra/muxcrew.git", branch: "main"
 
   depends_on "go" => :build
   depends_on "tmux"
