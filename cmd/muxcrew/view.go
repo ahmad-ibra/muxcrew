@@ -19,6 +19,8 @@ type view struct {
 	screen                   tcell.Screen
 	rows                     []Pane
 	selected                 int
+	previewLines             []previewLine // Snapshot while scrolling; nil follows live output.
+	previewUp, previewLeft   int
 	message, client, session string
 }
 
@@ -35,6 +37,11 @@ func (v *view) line(x, y, limit int, s string, style tcell.Style) {
 		x += width
 	}
 }
+func (v *view) resetPreview() {
+	v.previewLines = nil
+	v.previewLeft, v.previewUp = 0, 0
+}
+
 func (v *view) refresh() {
 	selected := ""
 	if v.selected < len(v.rows) {
@@ -50,53 +57,97 @@ func (v *view) refresh() {
 	for i, p := range rows {
 		if p.ID == selected {
 			v.selected = i
-			break
+			return
 		}
 	}
+	v.resetPreview()
 }
 func (v *view) draw() {
 	s := v.screen
 	s.Clear()
 	w, h := s.Size()
 	plain := tcell.StyleDefault
-	accent := plain.Foreground(tcell.ColorAqua)
+	accent := plain.Foreground(tcell.NewHexColor(0x76d6d2))
+	muted := plain.Foreground(tcell.NewHexColor(0x929fb4))
+	selectedBG := tcell.NewHexColor(0x32445a)
 	v.line(1, 0, w, "MuxCrew", accent.Bold(true))
-	v.line(1, 2, w, "WINDOW / PANE                 AGENT     STATUS", plain.Bold(true))
-	height := max(1, (h-7)/2)
+	// Reserve space for the status on narrow terminals.
+	agentX := max(1, min(31, w-21))
+	statusX := min(w, agentX+10)
+	v.line(1, 2, agentX-1, "WINDOW / PANE", muted.Bold(true))
+	v.line(agentX, 2, statusX-1, "AGENT", muted.Bold(true))
+	v.line(statusX, 2, w, "STATUS", muted.Bold(true))
+	height := max(1, min(len(v.rows), (h-7)/2))
 	start := max(0, v.selected-height+1)
 	for i := start; i < len(v.rows) && i < start+height; i++ {
 		p := v.rows[i]
 		style := plain
-		if p.State == "Needs input" {
-			style = style.Foreground(tcell.ColorYellow)
-		} else if p.State == "Finished" {
-			style = style.Foreground(tcell.ColorGreen)
-		}
-		if i == v.selected {
-			style = style.Reverse(true)
-		}
 		y := 3 + i - start
-		v.line(1, y, min(w, 30), p.Window+"  "+p.Target(), style)
-		v.line(31, y, min(w, 40), p.Agent, style)
-		v.line(41, y, w, p.State, style)
+		if i == v.selected {
+			style = style.Foreground(tcell.NewHexColor(0xf0f5ff)).Background(selectedBG)
+			for x := 0; x < w; x++ {
+				s.SetContent(x, y, ' ', nil, style)
+			}
+			s.SetContent(0, y, '▸', nil, accent.Background(selectedBG))
+		}
+		status := style
+		switch p.State {
+		case "Tracking":
+			status = status.Foreground(tcell.NewHexColor(0xd2b5fa))
+		case "Idle":
+			status = status.Foreground(tcell.NewHexColor(0xafc1cb))
+		case "Needs input":
+			status = status.Foreground(tcell.NewHexColor(0xffcb75)).Bold(true)
+		case "Working":
+			status = status.Foreground(tcell.NewHexColor(0x83c5ff))
+		case "Finished":
+			status = status.Foreground(tcell.NewHexColor(0x8dd4a8))
+		}
+		v.line(1, y, agentX-1, p.Window+"  "+p.Target(), style)
+		v.line(agentX, y, statusX-1, p.Agent, style)
+		v.line(statusX, y, w, p.State, status)
 	}
 	if len(v.rows) == 0 {
 		v.line(1, 3, w, "No Claude Code or Codex panes found.", plain)
 	}
 	if v.selected < len(v.rows) {
 		y := height + 4
-		v.line(1, y, w, "Pane preview", accent)
-		raw, err := preview(v.rows[v.selected].ID)
-		if err == nil {
-			lines := strings.Split(strings.TrimRight(raw, " \n"), "\n")
-			n := max(0, h-y-4)
-			for i, l := range lines[max(0, len(lines)-n):] {
-				v.line(1, y+1+i, w, l, plain)
-			}
+		label := "Pane preview"
+		lines := v.previewLines
+		if lines == nil {
+			raw, _ := preview(v.rows[v.selected].ID)
+			lines = previewRows(raw)
+		} else {
+			label += " (scrollback)"
+		}
+		label += " · " + v.rows[v.selected].Window
+		for x := 0; x < w; x++ {
+			s.SetContent(x, y, ' ', nil, plain.Background(tcell.NewHexColor(0x263142)))
+		}
+		v.line(1, y, w, label, accent.Background(tcell.NewHexColor(0x263142)).Bold(true))
+		n := max(0, h-y-4)
+		v.previewUp = min(v.previewUp, max(0, len(lines)-n))
+		end := len(lines) - v.previewUp
+		visible := lines[max(0, end-n):end]
+		maxWidth := 0
+		for _, l := range visible {
+			maxWidth = max(maxWidth, l.width)
+		}
+		v.previewLeft = min(v.previewLeft, max(0, maxWidth-max(0, w-1)))
+		for i, l := range visible {
+			l.draw(s, 1, y+1+i, w, v.previewLeft)
 		}
 	}
 	v.line(1, h-2, w, v.message, plain.Foreground(tcell.ColorYellow))
-	v.line(1, h-1, w, "↑↓ select   Enter jump   r interact   0–9 window   q close", accent)
+	hints := []string{"j/k select", "h/l pan", "Tab scrollback", "Enter jump", "r interact", "0–9 window", "q close"}
+	if v.previewLines != nil {
+		hints = []string{"h/j/k/l scroll", "Tab back", "Enter jump", "r interact", "q close"}
+	}
+	// Narrow popups drop hints from the right but always keep the exit.
+	for len(hints) > 1 && runewidth.StringWidth(strings.Join(hints, "  ")) > w-1 {
+		hints = append(hints[:len(hints)-2], hints[len(hints)-1])
+	}
+	v.line(1, h-1, w, strings.Join(hints, "  "), accent)
 	s.Show()
 }
 func dashboard(client string) error {
@@ -137,15 +188,49 @@ func dashboard(client string) error {
 		case *tcell.EventResize:
 			screen.Sync()
 		case *tcell.EventKey:
-			switch e.Key() {
+			key := e.Key()
+			if key == tcell.KeyRune {
+				switch e.Rune() {
+				case 'h':
+					key = tcell.KeyLeft
+				case 'j':
+					key = tcell.KeyDown
+				case 'k':
+					key = tcell.KeyUp
+				case 'l':
+					key = tcell.KeyRight
+				}
+			}
+			switch key {
 			case tcell.KeyEscape, tcell.KeyCtrlC:
 				return nil
+			case tcell.KeyLeft:
+				v.previewLeft = max(0, v.previewLeft-1)
+			case tcell.KeyRight:
+				v.previewLeft++
+			case tcell.KeyTab:
+				if v.previewLines != nil {
+					v.resetPreview()
+				} else if v.selected < len(v.rows) {
+					raw, err := tm("capture-pane", "-p", "-e", "-S", "-", "-t", v.rows[v.selected].ID)
+					if err != nil {
+						v.message = err.Error()
+					} else {
+						v.previewLines = previewRows(raw)
+					}
+				}
 			case tcell.KeyUp:
-				if v.selected > 0 {
+				if v.previewLines != nil {
+					v.previewUp++
+				} else if v.selected > 0 {
+					v.resetPreview()
 					v.selected--
 				}
 			case tcell.KeyDown:
-				if v.selected+1 < len(v.rows) {
+				if v.previewLines != nil {
+					v.previewUp = max(0, v.previewUp-1)
+				} else if v.selected+1 < len(v.rows) {
+					v.resetPreview()
 					v.selected++
 				}
 			case tcell.KeyEnter:
@@ -167,6 +252,7 @@ func dashboard(client string) error {
 					if err != nil {
 						v.message = err.Error()
 					}
+					v.resetPreview()
 					v.refresh()
 				case r >= '0' && r <= '9':
 					for _, p := range v.rows {
@@ -212,6 +298,14 @@ func interact(p Pane) error {
 		return err
 	}
 	if _, err = tm("select-pane", "-t", p.ID); err != nil {
+		return err
+	}
+	// A root binding keeps F12 available even while an agent is reading input,
+	// and leaves mouse and other root bindings working. Elsewhere F12 passes through.
+	if _, err = tm("bind-key", "-n", "F12", "if-shell", "-F", "#{m:"+interactionPrefix+"*,#{session_name}}", "detach-client", "send-keys F12", ";",
+		"set-option", "-t", id, "status", "on", ";",
+		"set-option", "-t", id, "status-style", "fg=#dbe1ec,bg=#263142", ";",
+		"set-option", "-t", id, "status-format[0]", "#[bold,fg=#76d6d2] F12  Back to picker   #[default]MuxCrew · Interactive · #{window_name}"); err != nil {
 		return err
 	}
 	attach := exec.Command("tmux", "-S", socket, "attach-session", "-f", "ignore-size", "-t", id)

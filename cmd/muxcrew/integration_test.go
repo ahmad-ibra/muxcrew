@@ -11,6 +11,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/gdamore/tcell/v2"
 )
 
 func TestMain(m *testing.M) {
@@ -18,7 +20,7 @@ func TestMain(m *testing.M) {
 		if a == "claude" {
 			fmt.Println("Would you like to run the integration tests?")
 		} else {
-			fmt.Println("Updated README and ran the test suite.")
+			fmt.Println("\x1b[35mUpdated README and ran the test suite.\x1b[0m")
 		}
 		time.Sleep(4 * time.Minute)
 		return
@@ -194,6 +196,48 @@ func TestLiveTmux(t *testing.T) {
 	picker := run("tmux", "new-window", "-d", "-P", "-F", "#{pane_id}", "-n", "picker", shellQuote(tool)+" view")
 	wait(func() bool {
 		return strings.Contains(run("tmux", "capture-pane", "-p", "-t", picker), "release review")
+	})
+	// Compare the actual colored terminal output in both live and scrollback views.
+	for _, scrollback := range []bool{false, true} {
+		if scrollback {
+			run("tmux", "send-keys", "-t", picker, "Tab")
+		}
+		wait(func() bool {
+			capture := run("tmux", "capture-pane", "-pe", "-t", picker)
+			if strings.Contains(capture, "(scrollback)") != scrollback {
+				return false
+			}
+			for _, line := range previewRows(capture) {
+				for _, run := range line.runs {
+					fg, _, _ := run.style.Decompose()
+					if strings.Contains(run.text, "Updated README") && fg == tcell.PaletteColor(5) {
+						return true
+					}
+				}
+			}
+			return false
+		})
+	}
+	// Interact straight from the scrollback snapshot.
+	run("tmux", "send-keys", "-t", picker, "r")
+	wait(func() bool {
+		return strings.Contains(run("tmux", "capture-pane", "-p", "-t", picker), "F12  Back to picker")
+	})
+	// Root-table bindings keep working inside the interactive popup.
+	run("tmux", "bind-key", "-n", "F5", "set-option", "-g", "@muxcrew_test_root", "seen")
+	run("tmux", "send-keys", "-t", picker, "F5")
+	wait(func() bool {
+		return run("tmux", "show-options", "-gqv", "@muxcrew_test_root") == "seen"
+	})
+	run("tmux", "send-keys", "-t", picker, "-l", "sample input")
+	wait(func() bool {
+		return strings.Contains(run("tmux", "capture-pane", "-p", "-t", id), "sample input")
+	})
+	run("tmux", "send-keys", "-t", picker, "F12")
+	// Returning shows the live pane rather than the earlier snapshot.
+	wait(func() bool {
+		capture := run("tmux", "capture-pane", "-p", "-t", picker)
+		return strings.Contains(capture, "Pane preview") && !strings.Contains(capture, "(scrollback)")
 	})
 	run("tmux", "send-keys", "-t", picker, "r")
 	wait(func() bool {
