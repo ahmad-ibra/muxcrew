@@ -285,6 +285,7 @@ func dashboard(client string) error {
 					v.previewUp++
 				} else if v.selected > 0 {
 					v.resetPreview()
+					v.message = ""
 					v.selected--
 				}
 			case tcell.KeyDown:
@@ -292,6 +293,7 @@ func dashboard(client string) error {
 					v.previewUp = max(0, v.previewUp-1)
 				} else if v.selected+1 < len(v.rows) {
 					v.resetPreview()
+					v.message = ""
 					v.selected++
 				}
 			case tcell.KeyEnter:
@@ -303,7 +305,7 @@ func dashboard(client string) error {
 				case r == 'R' && v.selected < len(v.rows):
 					p := v.rows[v.selected]
 					name := []rune(p.Window)
-					v.rename = &renameEditor{windowID: p.WindowID, name: name, cursor: len(name)}
+					v.rename = &renameEditor{target: p, name: name, cursor: len(name)}
 					v.message = ""
 				case r == 's' && v.selected < len(v.rows):
 					p := v.rows[v.selected]

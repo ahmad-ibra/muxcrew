@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"sort"
@@ -98,6 +99,25 @@ func foreground(tree map[int][]process, root int) (string, int) {
 		}
 	}
 	return "", 0
+}
+
+func emittedBy(agent int) bool {
+	pid := os.Getppid()
+	for range 32 {
+		if pid == agent {
+			return true
+		}
+		if pid <= 1 {
+			return false
+		}
+		raw, err := cmd("ps", "-o", "ppid=,comm=", "-p", strconv.Itoa(pid))
+		parts := strings.Fields(raw)
+		if err != nil || len(parts) < 2 || agentName(strings.Join(parts[1:], " ")) != "" {
+			return false
+		}
+		pid, _ = strconv.Atoi(parts[0])
+	}
+	return false
 }
 
 const paneFormat = "#{pane_id}\t#{session_id}\t#{session_name}\t#{window_index}\t#{pane_index}\t#{pane_pid}\t#{pane_current_command}\t#{@muxcrew_hook}\t#{s/\t/ /:pane_title}\t#{window_id}\t#{window_name}"

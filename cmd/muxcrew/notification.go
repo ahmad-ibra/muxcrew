@@ -81,7 +81,7 @@ func focusAlert(s server, pid, id, agentPID, thread string) error {
 		return err
 	}
 	for _, p := range rows {
-		if p.ID != id || strconv.Itoa(p.PID) != agentPID || (thread != "" && !titleMatches(p.Title, thread)) {
+		if p.ID != id || strconv.Itoa(p.PID) != agentPID || (thread != "" && p.Thread != thread && !(p.Agent == "Codex" && titleMatches(p.Title, thread))) {
 			continue
 		}
 		client, err := s.alertClient(p.SessionID)

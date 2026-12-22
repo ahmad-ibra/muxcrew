@@ -20,6 +20,8 @@ type attention struct {
 	Agent     string
 	PID       int
 	Thread    string `json:",omitempty"`
+	StoreDir  string `json:",omitempty"` // Agent profile used by the hook.
+	Project   string `json:",omitempty"` // Claude transcript directory under projects/.
 	State     string
 	Since     int64  `json:",omitempty"` // Nanoseconds identify a particular occurrence, including same-second turns.
 	LastHook  int64  `json:",omitempty"`
@@ -43,7 +45,7 @@ func readAttention(raw, agent string, pid int, title string) attention {
 			}
 		}
 	}
-	if a.Agent != agent || a.PID != pid || a.Thread != "" && !titleMatches(title, a.Thread) {
+	if a.Agent != agent || a.PID != pid || agent == "Codex" && a.Thread != "" && !titleMatches(title, a.Thread) {
 		return attention{Agent: agent, PID: pid, State: "Tracking"}
 	}
 	return a
