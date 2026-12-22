@@ -8,8 +8,9 @@ import (
 	"github.com/mattn/go-runewidth"
 )
 
-// Remember the window ID while the picker refreshes. Names and indexes can
-// change and an agent's pane can move before the user presses Enter.
+// Remember the selected pane while the picker refreshes. Names and indexes can
+// change, and the pane can move or switch conversations before the user
+// presses Enter.
 type renameEditor struct {
 	target Pane
 	name   []rune
