@@ -361,9 +361,8 @@ func dashboard(client string) error {
 				case r == 'q':
 					return nil
 				case r == 'r' && v.selected < len(v.rows):
-					err := v.interact(v.rows[v.selected])
-					if err != nil {
-						v.message = err.Error()
+					if err := v.interact(v.rows[v.selected]); err != nil {
+						return err
 					}
 					v.resetPreview()
 					v.refresh()
@@ -420,26 +419,40 @@ func prepareInteraction(p Pane) (socket, id string, err error) {
 	return socket, id, nil
 }
 
-func (v *view) interact(p Pane) (err error) {
+func (v *view) interact(p Pane) error {
 	var socket, id string
+	var err error
 	signals := make(chan os.Signal, 1)
 	signal.Notify(signals, syscall.SIGHUP, syscall.SIGTERM)
 	defer signal.Stop(signals)
 	v.wait("Opening "+p.Window, func() { socket, id, err = prepareInteraction(p) })
-	if id != "" {
-		defer v.wait("Returning to picker", func() { tm("kill-session", "-t", id) })
+	cleanup := func() {
+		if id != "" {
+			tm("kill-session", "-t", id)
+		}
 	}
 	if err != nil {
+		v.wait("Returning to picker", cleanup)
+		v.message = err.Error()
+		return nil
+	}
+	if err := v.screen.Suspend(); err != nil {
+		cleanup()
 		return err
 	}
-	if err = v.screen.Suspend(); err != nil {
+	attachErr := attachInteraction(socket, id, signals)
+	if err := v.screen.Resume(); err != nil {
+		cleanup()
 		return err
 	}
-	defer func() {
-		if resumeErr := v.screen.Resume(); resumeErr != nil {
-			err = resumeErr
-		}
-	}()
+	v.wait("Returning to picker", cleanup)
+	if attachErr != nil {
+		v.message = attachErr.Error()
+	}
+	return nil
+}
+
+func attachInteraction(socket, id string, signals <-chan os.Signal) error {
 	attach := exec.Command("tmux", "-S", socket, "attach-session", "-f", "ignore-size", "-t", id)
 	attach.Stdin = os.Stdin
 	attach.Stdout = os.Stdout
@@ -449,13 +462,13 @@ func (v *view) interact(p Pane) (err error) {
 			attach.Env = append(attach.Env, v)
 		}
 	}
-	if err = attach.Start(); err != nil {
+	if err := attach.Start(); err != nil {
 		return err
 	}
 	done := make(chan error, 1)
 	go func() { done <- attach.Wait() }()
 	select {
-	case err = <-done:
+	case err := <-done:
 		return err
 	case <-signals:
 		tm("kill-session", "-t", id)

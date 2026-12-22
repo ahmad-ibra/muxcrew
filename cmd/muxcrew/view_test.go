@@ -1,6 +1,9 @@
 package main
 
 import (
+	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -60,5 +63,61 @@ func TestHelpKeepsExitHintOnNarrowPopups(t *testing.T) {
 				t.Fatalf("width %d (scrollback %v) help %q does not end with the exit hint", width, snapshot != nil, help.String())
 			}
 		}
+	}
+}
+
+type failingTerminal struct {
+	tcell.Screen
+	suspendErr, resumeErr error
+}
+
+func (s failingTerminal) Suspend() error { return s.suspendErr }
+func (s failingTerminal) Resume() error  { return s.resumeErr }
+
+func TestInteractReturnsTerminalFailure(t *testing.T) {
+	dir := t.TempDir()
+	logPath := filepath.Join(dir, "calls")
+	t.Setenv("MUXCREW_CALLS", logPath)
+	t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
+	// Exercise grouped-session setup and cleanup without attaching to a terminal.
+	const stub = `#!/bin/sh
+echo "$*" >> "$MUXCREW_CALLS"
+case "$*" in
+  *new-session*) echo '$12' ;;
+  *socket_path*) echo /tmp/test-socket ;;
+esac
+`
+	if err := os.WriteFile(filepath.Join(dir, "tmux"), []byte(stub), 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, phase := range []string{"suspend", "resume"} {
+		t.Run(phase, func(t *testing.T) {
+			if err := os.WriteFile(logPath, nil, 0600); err != nil {
+				t.Fatal(err)
+			}
+			base := tcell.NewSimulationScreen("UTF-8")
+			if err := base.Init(); err != nil {
+				t.Fatal(err)
+			}
+			defer base.Fini()
+			broken := errors.New("terminal disconnected")
+			screen := failingTerminal{Screen: base}
+			if phase == "suspend" {
+				screen.suspendErr = broken
+			} else {
+				screen.resumeErr = broken
+			}
+			v := view{screen: screen}
+			if got := v.interact(Pane{Session: "dev", ID: "%1", Index: "0"}); !errors.Is(got, broken) {
+				t.Fatalf("expected terminal error, got %v", got)
+			}
+			calls, err := os.ReadFile(logPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if strings.Count(string(calls), "kill-session -t $12") != 1 {
+				t.Fatalf("grouped session cleanup: %s", calls)
+			}
+		})
 	}
 }
