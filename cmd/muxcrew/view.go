@@ -190,8 +190,11 @@ func (v *view) draw() {
 	v.line(1, h-1, w, strings.Join(hints, "  "), accent)
 	s.Show()
 }
+
+var newScreen = tcell.NewScreen
+
 func dashboard(client string) error {
-	screen, err := tcell.NewScreen()
+	screen, err := newScreen()
 	if err != nil {
 		return err
 	}

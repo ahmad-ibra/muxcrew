@@ -69,38 +69,67 @@ func TestHelpKeepsExitHintOnNarrowPopups(t *testing.T) {
 type failingTerminal struct {
 	tcell.Screen
 	suspendErr, resumeErr error
+	keys                  string
 }
 
 func (s failingTerminal) Suspend() error { return s.suspendErr }
 func (s failingTerminal) Resume() error  { return s.resumeErr }
+func (s failingTerminal) Init() error {
+	if err := s.Screen.Init(); err != nil {
+		return err
+	}
+	for _, r := range s.keys {
+		s.Screen.(tcell.SimulationScreen).InjectKey(tcell.KeyRune, r, tcell.ModNone)
+	}
+	return nil
+}
 
-func TestInteractReturnsTerminalFailure(t *testing.T) {
+// Stand-in tmux and ps: one Codex pane, grouped-session setup and cleanup
+// without a server or a terminal. MUXCREW_FAIL names a tmux command to fail.
+func stubTmux(t *testing.T) (calls func() string) {
 	dir := t.TempDir()
 	logPath := filepath.Join(dir, "calls")
 	t.Setenv("MUXCREW_CALLS", logPath)
+	t.Setenv("MUXCREW_FAIL", "")
 	t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
-	// Exercise grouped-session setup and cleanup without attaching to a terminal.
-	const stub = `#!/bin/sh
+	const tmux = `#!/bin/sh
 echo "$*" >> "$MUXCREW_CALLS"
+if [ -n "$MUXCREW_FAIL" ]; then
+  case "$*" in *"$MUXCREW_FAIL"*) exit 1 ;; esac
+fi
 case "$*" in
+  *list-panes*) printf '%%1\t$1\tdev\t0\t0\t4242\tcodex\t\ttitle\t@1\tapi\n' ;;
   *new-session*) echo '$12' ;;
   *socket_path*) echo /tmp/test-socket ;;
 esac
 `
-	if err := os.WriteFile(filepath.Join(dir, "tmux"), []byte(stub), 0700); err != nil {
+	for name, script := range map[string]string{"tmux": tmux, "ps": "#!/bin/sh\n"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(script), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(logPath, nil, 0600); err != nil {
 		t.Fatal(err)
 	}
+	return func() string {
+		b, err := os.ReadFile(logPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+}
+
+func TestInteractReturnsTerminalFailure(t *testing.T) {
+	broken := errors.New("terminal disconnected")
 	for _, phase := range []string{"suspend", "resume"} {
 		t.Run(phase, func(t *testing.T) {
-			if err := os.WriteFile(logPath, nil, 0600); err != nil {
-				t.Fatal(err)
-			}
+			calls := stubTmux(t)
 			base := tcell.NewSimulationScreen("UTF-8")
 			if err := base.Init(); err != nil {
 				t.Fatal(err)
 			}
 			defer base.Fini()
-			broken := errors.New("terminal disconnected")
 			screen := failingTerminal{Screen: base}
 			if phase == "suspend" {
 				screen.suspendErr = broken
@@ -111,12 +140,52 @@ esac
 			if got := v.interact(Pane{Session: "dev", ID: "%1", Index: "0"}); !errors.Is(got, broken) {
 				t.Fatalf("expected terminal error, got %v", got)
 			}
-			calls, err := os.ReadFile(logPath)
-			if err != nil {
+			if log := calls(); strings.Count(log, "kill-session -t $12") != 1 {
+				t.Fatalf("grouped session cleanup: %s", log)
+			}
+		})
+	}
+}
+
+// A picker cannot keep running on a terminal it failed to leave: pressing r
+// must end the dashboard with the error, not carry on to the next key.
+func TestDashboardExitsOnTerminalFailure(t *testing.T) {
+	calls := stubTmux(t)
+	broken := errors.New("terminal disconnected")
+	original := newScreen
+	defer func() { newScreen = original }()
+	newScreen = func() (tcell.Screen, error) {
+		return failingTerminal{Screen: tcell.NewSimulationScreen("UTF-8"), suspendErr: broken, keys: "rq"}, nil
+	}
+	if got := dashboard("client0"); !errors.Is(got, broken) {
+		t.Fatalf("expected terminal error, got %v", got)
+	}
+	if log := calls(); strings.Count(log, "kill-session -t $12") != 1 {
+		t.Fatalf("grouped session cleanup: %s", log)
+	}
+}
+
+// Attach and setup failures leave a working terminal, so the picker keeps
+// running and shows them.
+func TestInteractKeepsTmuxFailureInPicker(t *testing.T) {
+	for _, command := range []string{"attach-session", "select-window"} {
+		t.Run(command, func(t *testing.T) {
+			calls := stubTmux(t)
+			t.Setenv("MUXCREW_FAIL", command)
+			base := tcell.NewSimulationScreen("UTF-8")
+			if err := base.Init(); err != nil {
 				t.Fatal(err)
 			}
-			if strings.Count(string(calls), "kill-session -t $12") != 1 {
-				t.Fatalf("grouped session cleanup: %s", calls)
+			defer base.Fini()
+			v := view{screen: base}
+			if err := v.interact(Pane{Session: "dev", ID: "%1", Index: "0"}); err != nil {
+				t.Fatalf("picker should keep running, got %v", err)
+			}
+			if !strings.Contains(v.message, "exit status 1") {
+				t.Fatalf("picker message: %q", v.message)
+			}
+			if log := calls(); strings.Count(log, "kill-session -t $12") != 1 {
+				t.Fatalf("grouped session cleanup: %s", log)
 			}
 		})
 	}
