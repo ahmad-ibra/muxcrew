@@ -314,7 +314,12 @@ func TestLiveTmux(t *testing.T) {
 	if got := run(tool, "status"); got != "1 needs input · 1 finished" {
 		t.Fatal(got)
 	}
-	run("tmux", "select-window", "-t", id)
+	// From the lobby, visit the pending request first, then the completion.
+	// A visit clears the completion count but keeps that agent in the cycle.
+	for _, want := range []string{two, id, two, id} {
+		run("tmux", "send-keys", "-t", driver, "C-b", "a")
+		wait(func() bool { return current() == want })
+	}
 	wait(func() bool { return run(tool, "status") == "1 needs input" })
 	// A turn that ends in the pane the client is showing was seen as it happened.
 	externalEvent("codex", id, `{"hook_event_name":"UserPromptSubmit"}`)

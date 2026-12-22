@@ -158,14 +158,19 @@ func counts(rows []Pane, now int64) string {
 func nextWaiting(rows []Pane, current string, now int64) (Pane, bool) {
 	var queue []Pane
 	for _, p := range rows {
-		if waiting(p, now) {
+		if waiting(p, now) || p.State == "Finished" {
 			queue = append(queue, p)
 		}
 	}
 	if len(queue) == 0 {
 		return Pane{}, false
 	}
-	sort.SliceStable(queue, func(i, j int) bool { return queue[i].Since < queue[j].Since })
+	sort.SliceStable(queue, func(i, j int) bool {
+		if queue[i].State != queue[j].State {
+			return queue[i].State == "Needs input"
+		}
+		return queue[i].Since < queue[j].Since
+	})
 	for i, p := range queue {
 		if p.ID == current {
 			return queue[(i+1)%len(queue)], true
@@ -185,7 +190,7 @@ func jumpWaiting(client string) error {
 	}
 	p, ok := nextWaiting(rows, current, time.Now().UnixNano())
 	if !ok {
-		_, err = tm("display-message", "-c", client, "MuxCrew: no agents waiting for input")
+		_, err = tm("display-message", "-c", client, "MuxCrew: no pending input requests or finished agents")
 		return err
 	}
 	return (&view{client: client}).jump(p)

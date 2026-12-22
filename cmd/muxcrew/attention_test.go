@@ -47,11 +47,16 @@ func TestAttentionQueue(t *testing.T) {
 	}
 	old, newer, snoozed := row("%1", 3), row("%2", 5), row("%3", 1)
 	snoozed.Until = 99
-	rows := []Pane{newer, snoozed, old, {attention: attention{State: "Finished", Seen: true}}, {attention: attention{State: "Finished"}}}
+	rows := []Pane{
+		newer, snoozed, old,
+		{ID: "%4", attention: attention{State: "Finished", Since: 2, Seen: true}},
+		{ID: "%5", attention: attention{State: "Finished", Since: 1}},
+		{ID: "%6", attention: attention{State: "Working"}},
+	}
 	if got := counts(rows, 50); got != "2 need input · 1 finished" {
 		t.Fatal(got)
 	}
-	for current, want := range map[string]string{"%4": "%1", "%1": "%2", "%2": "%1"} {
+	for current, want := range map[string]string{"%6": "%1", "%1": "%2", "%2": "%5", "%5": "%4", "%4": "%1"} {
 		if p, ok := nextWaiting(rows, current, 50); !ok || p.ID != want {
 			t.Fatalf("%s -> %s", current, p.ID)
 		}
