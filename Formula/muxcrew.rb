@@ -1,9 +1,9 @@
 class Muxcrew < Formula
   desc "Track Codex and Claude Code agents in tmux"
   homepage "https://github.com/ahmad-ibra/muxcrew"
-  url "https://github.com/ahmad-ibra/muxcrew/archive/33ee406e9332ef5d3e4e17f57bc664fe264d2da5.tar.gz"
+  url "https://github.com/ahmad-ibra/muxcrew/archive/3157a191021e6a35735894d176f661dbedbdcf44.tar.gz"
   version "0.1.1"
-  sha256 "5d11cb51eb95be2decf37b809b4941293415a54b220f98351553c9024d2d7212"
+  sha256 "d7750b42e9b2c6734677d9f84e8a55a251fa697fb62284b0740b148c1d541be6"
   license "MIT"
 
   depends_on "go" => :build
