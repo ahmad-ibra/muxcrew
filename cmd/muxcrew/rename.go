@@ -11,9 +11,9 @@ import (
 // Remember the window ID while the picker refreshes. Names and indexes can
 // change and an agent's pane can move before the user presses Enter.
 type renameEditor struct {
-	windowID string
-	name     []rune
-	cursor   int
+	target Pane
+	name   []rune
+	cursor int
 }
 
 func (v *view) editName(e *tcell.EventKey) {
@@ -23,19 +23,13 @@ func (v *view) editName(e *tcell.EventKey) {
 		v.rename = nil
 		v.message = ""
 	case tcell.KeyEnter:
-		name := string(edit.name)
-		if strings.TrimSpace(name) == "" {
+		name := strings.TrimSpace(string(edit.name))
+		if name == "" {
 			v.message = "Enter a window name"
 			return
 		}
-		// tmux expands formats in rename-window even when the argument is passed
-		// directly. Double each hash to keep a user-entered format literal.
-		_, err := tm("rename-window", "-t", edit.windowID, "--", strings.ReplaceAll(name, "#", "##"))
+		v.message = renameSelection(edit.target, name)
 		v.rename = nil
-		v.message = ""
-		if err != nil {
-			v.message = "Could not rename " + edit.windowID + ": " + err.Error()
-		}
 		v.refresh()
 	case tcell.KeyLeft:
 		edit.cursor = max(0, edit.cursor-1)
@@ -78,7 +72,7 @@ func (v *view) drawRename(w, h int, style tcell.Style) {
 		skip++
 	}
 	v.line(1, h-2, w, label+string(edit.name[skip:]), style)
-	hint := "Enter save  Esc cancel  Ctrl-u clear"
+	hint := "Enter rename window + session  Esc cancel  Ctrl-u clear"
 	if v.message != "" {
 		hint = v.message + " · " + hint
 	}

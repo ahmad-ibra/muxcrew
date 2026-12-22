@@ -296,7 +296,18 @@ func TestLiveTmux(t *testing.T) {
 		}
 	}
 	externalEvent("codex", id, `{"hook_event_name":"PermissionRequest","tool_input":{"description":"Run integration tests?"},"tool_use_id":"r1"}`)
-	externalEvent("claude", two, `{"hook_event_name":"PermissionRequest","message":"Approve release?"}`)
+	const claudeID = "210ec630-5ea5-48b4-bd1c-cdd178a941e7"
+	claudeDir := filepath.Join(dir, "claude-profile")
+	project := filepath.Join(claudeDir, "projects", "-workspace")
+	if err := os.MkdirAll(project, 0700); err != nil {
+		t.Fatal(err)
+	}
+	transcript := filepath.Join(project, claudeID+".jsonl")
+	if err := os.WriteFile(transcript, []byte("{}\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("CLAUDE_CONFIG_DIR", claudeDir)
+	externalEvent("claude", two, fmt.Sprintf(`{"hook_event_name":"PermissionRequest","message":"Approve release?","session_id":%q,"transcript_path":%q}`, claudeID, transcript))
 	if got := run(tool, "status"); got != "2 need input" {
 		t.Fatal(got)
 	}
@@ -360,6 +371,10 @@ func TestLiveTmux(t *testing.T) {
 	wait(func() bool {
 		return run("tmux", "display", "-p", "-t", two, "#{window_name}") == newName && strings.Contains(capture(), newName)
 	})
+	titleBytes, err := os.ReadFile(transcript)
+	if err != nil || !strings.Contains(string(titleBytes), `"customTitle":"-ship #{session_name} ✓"`) || strings.Count(string(titleBytes), "custom-title") != 1 {
+		t.Fatalf("Claude session rename: %s, %v", titleBytes, err)
+	}
 	if got := run(tool, "list"); !strings.Contains(got, newName+"\tClaude\tNeeds input") {
 		t.Fatal("rename changed the waiting session", got)
 	}

@@ -34,9 +34,11 @@ Run `tmux source-file ~/.tmux.conf`. Start or resume `codex` or `claude` inside 
 | Enter | Jump to the selected pane. |
 | 0–9 | Jump by tmux window number. |
 | r / F12 | Interact with the agent / return to the picker. |
-| R | Rename the window. Ctrl-u clears, Enter saves, Esc cancels. |
+| R | Rename the window and the selected agent conversation. Ctrl-u clears, Enter saves, Esc cancels. |
 | s, then 1 or 2 | Snooze an input request for 10 or 30 minutes. |
 | q or Esc | Close the picker. |
+
+Resume a renamed conversation with `codex resume "name"` or `claude --resume "name"` from its project directory. If the picker reports that only the window was renamed, let the agent emit a hook and retry **R**.
 
 Details shows the latest tool or input request during a turn. After completion, it shows a short excerpt from the final reply when available.
 

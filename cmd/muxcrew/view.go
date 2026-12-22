@@ -303,7 +303,7 @@ func dashboard(client string) error {
 				case r == 'R' && v.selected < len(v.rows):
 					p := v.rows[v.selected]
 					name := []rune(p.Window)
-					v.rename = &renameEditor{windowID: p.WindowID, name: name, cursor: len(name)}
+					v.rename = &renameEditor{target: p, name: name, cursor: len(name)}
 					v.message = ""
 				case r == 's' && v.selected < len(v.rows):
 					p := v.rows[v.selected]
