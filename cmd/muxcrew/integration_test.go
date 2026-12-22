@@ -259,7 +259,7 @@ func TestLiveTmux(t *testing.T) {
 		screen := run("tmux", "capture-pane", "-p", "-t", picker)
 		for _, line := range strings.Split(screen, "\n") {
 			if before, _, ok := strings.Cut(line, " Renaming to release review"); ok {
-				return strings.TrimSpace(before)
+				return strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(before), "MuxCrew"))
 			}
 		}
 		return ""

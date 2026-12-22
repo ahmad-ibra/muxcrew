@@ -21,6 +21,7 @@ type view struct {
 	screen                   tcell.Screen
 	rows                     []Pane
 	selected                 int
+	livePreview              []previewLine // Last live frame, retained while saving a rename.
 	previewLines             []previewLine // Snapshot while scrolling; nil follows live output.
 	previewUp, previewLeft   int
 	message, client, session string
@@ -51,7 +52,9 @@ func (v *view) refresh() {
 	if v.selected < len(v.rows) {
 		selected = v.rows[v.selected].ID
 	}
-	rows, err := inventory()
+	var rows []Pane
+	var err error
+	v.wait("Refreshing agents", func() { rows, err = inventory() })
 	if err != nil {
 		v.message = err.Error()
 		return
@@ -73,6 +76,17 @@ func (v *view) selectPane(id string) bool {
 }
 
 func (v *view) draw() {
+	lines := v.previewLines
+	if lines == nil && v.selected < len(v.rows) {
+		if v.rename == nil || v.rename.result == nil {
+			id := v.rows[v.selected].ID
+			v.wait("Loading pane preview", func() {
+				raw, _ := preview(id)
+				v.livePreview = previewRows(raw)
+			})
+		}
+		lines = v.livePreview
+	}
 	s := v.screen
 	s.Clear()
 	w, h := s.Size()
@@ -126,11 +140,7 @@ func (v *view) draw() {
 	if v.selected < len(v.rows) {
 		y := height + 4
 		label := "Pane preview"
-		lines := v.previewLines
-		if lines == nil {
-			raw, _ := preview(v.rows[v.selected].ID)
-			lines = previewRows(raw)
-		} else {
+		if v.previewLines != nil {
 			label += " (scrollback)"
 		}
 		label += " · " + v.rows[v.selected].Window + " · " + v.rows[v.selected].health(now)
@@ -181,20 +191,6 @@ func (v *view) draw() {
 	s.Show()
 }
 func dashboard(client string) error {
-	if client == "" {
-		client, _ = tm("display-message", "-p", "#{client_name}")
-	}
-	// Query the invoking client explicitly: the popup environment may be
-	// inherited from another pane or another client on this server.
-	var session, activePane string
-	clients, _ := tm("list-clients", "-F", "#{client_name}\t#{pane_id}\t#{session_name}")
-	for _, line := range strings.Split(clients, "\n") {
-		f := strings.SplitN(line, "\t", 3)
-		if len(f) == 3 && f[0] == client {
-			activePane, session = f[1], f[2]
-			break
-		}
-	}
 	screen, err := tcell.NewScreen()
 	if err != nil {
 		return err
@@ -203,7 +199,24 @@ func dashboard(client string) error {
 		return err
 	}
 	defer screen.Fini()
-	v := view{screen: screen, client: client, session: session}
+	v := view{screen: screen}
+	var activePane string
+	v.wait("Opening picker", func() {
+		if client == "" {
+			client, _ = tm("display-message", "-p", "#{client_name}")
+		}
+		// Query the invoking client explicitly: the popup environment may be
+		// inherited from another pane or another client on this server.
+		clients, _ := tm("list-clients", "-F", "#{client_name}\t#{pane_id}\t#{session_name}")
+		for _, line := range strings.Split(clients, "\n") {
+			f := strings.SplitN(line, "\t", 3)
+			if len(f) == 3 && f[0] == client {
+				activePane, v.session = f[1], f[2]
+				break
+			}
+		}
+		v.client = client
+	})
 	v.refresh()
 	v.selectPane(activePane)
 	v.draw()
@@ -235,9 +248,7 @@ func dashboard(client string) error {
 				switch event.(type) {
 				case *tcell.EventInterrupt:
 					edit.frame++
-					w, h := screen.Size()
-					v.drawRename(w, h, pickerAccent)
-					screen.Show()
+					v.showProgress("Renaming to "+string(edit.name), edit.frame)
 				case *tcell.EventResize:
 					screen.Sync()
 					v.draw()
@@ -254,7 +265,7 @@ func dashboard(client string) error {
 			if v.rename != nil {
 				v.editName(e)
 				if v.rename != nil && v.rename.result != nil {
-					ticker.Reset(100 * time.Millisecond)
+					ticker.Reset(spinnerInterval)
 				}
 				v.draw()
 				continue
@@ -265,7 +276,9 @@ func dashboard(client string) error {
 					if e.Rune() == '2' {
 						minutes = 30
 					}
-					if err := snooze(*v.snoozeTarget, minutes); err != nil {
+					var err error
+					v.wait("Snoozing "+v.snoozeTarget.Window, func() { err = snooze(*v.snoozeTarget, minutes) })
+					if err != nil {
 						v.message = err.Error()
 					} else {
 						v.message = ""
@@ -300,12 +313,15 @@ func dashboard(client string) error {
 				if v.previewLines != nil {
 					v.resetPreview()
 				} else if v.selected < len(v.rows) {
-					raw, err := tm("capture-pane", "-p", "-e", "-S", "-", "-t", v.rows[v.selected].ID)
-					if err != nil {
-						v.message = err.Error()
-					} else {
-						v.previewLines = previewRows(raw)
-					}
+					id := v.rows[v.selected].ID
+					v.wait("Loading scrollback", func() {
+						raw, err := tm("capture-pane", "-p", "-e", "-S", "-", "-t", id)
+						if err != nil {
+							v.message = err.Error()
+						} else {
+							v.previewLines = previewRows(raw)
+						}
+					})
 				}
 			case tcell.KeyUp:
 				if v.previewLines != nil {
@@ -345,13 +361,7 @@ func dashboard(client string) error {
 				case r == 'q':
 					return nil
 				case r == 'r' && v.selected < len(v.rows):
-					if err := screen.Suspend(); err != nil {
-						return err
-					}
-					err := interact(v.rows[v.selected])
-					if e := screen.Resume(); e != nil {
-						return e
-					}
+					err := v.interact(v.rows[v.selected])
 					if err != nil {
 						v.message = err.Error()
 					}
@@ -371,7 +381,9 @@ func dashboard(client string) error {
 	}
 }
 func (v *view) jump(p Pane) error {
-	return server("").jump(v.client, p)
+	var err error
+	v.wait("Switching to "+p.Window, func() { err = server("").jump(v.client, p) })
+	return err
 }
 
 func (s server) jump(client string, p Pane) error {
@@ -381,25 +393,21 @@ func (s server) jump(client string, p Pane) error {
 
 // A grouped session shares the real windows. The popup gets its own client
 // and current-window selection; detaching returns to the picker.
-func interact(p Pane) error {
-	socket, err := tm("display-message", "-p", "#{socket_path}")
+func prepareInteraction(p Pane) (socket, id string, err error) {
+	socket, err = tm("display-message", "-p", "#{socket_path}")
 	if err != nil {
-		return err
+		return socket, id, err
 	}
 	name := fmt.Sprintf("%s%d_%d", interactionPrefix, os.Getpid(), time.Now().UnixNano())
-	id, err := tm("new-session", "-d", "-P", "-F", "#{session_id}", "-s", name, "-t", "="+p.Session)
+	id, err = tm("new-session", "-d", "-P", "-F", "#{session_id}", "-s", name, "-t", "="+p.Session)
 	if err != nil {
-		return err
+		return socket, id, err
 	}
-	defer tm("kill-session", "-t", id)
-	signals := make(chan os.Signal, 1)
-	signal.Notify(signals, syscall.SIGHUP, syscall.SIGTERM)
-	defer signal.Stop(signals)
 	if _, err = tm("select-window", "-t", id+":"+p.Index); err != nil {
-		return err
+		return socket, id, err
 	}
 	if _, err = tm("select-pane", "-t", p.ID); err != nil {
-		return err
+		return socket, id, err
 	}
 	// A root binding keeps F12 available even while an agent is reading input,
 	// and leaves mouse and other root bindings working. Elsewhere F12 passes through.
@@ -407,8 +415,31 @@ func interact(p Pane) error {
 		"set-option", "-t", id, "status", "on", ";",
 		"set-option", "-t", id, "status-style", "fg=#dbe1ec,bg=#263142", ";",
 		"set-option", "-t", id, "status-format[0]", "#[bold,fg=#76d6d2] F12  Back to picker   #[default]MuxCrew · Interactive · #{window_name}"); err != nil {
+		return socket, id, err
+	}
+	return socket, id, nil
+}
+
+func (v *view) interact(p Pane) (err error) {
+	var socket, id string
+	signals := make(chan os.Signal, 1)
+	signal.Notify(signals, syscall.SIGHUP, syscall.SIGTERM)
+	defer signal.Stop(signals)
+	v.wait("Opening "+p.Window, func() { socket, id, err = prepareInteraction(p) })
+	if id != "" {
+		defer v.wait("Returning to picker", func() { tm("kill-session", "-t", id) })
+	}
+	if err != nil {
 		return err
 	}
+	if err = v.screen.Suspend(); err != nil {
+		return err
+	}
+	defer func() {
+		if resumeErr := v.screen.Resume(); resumeErr != nil {
+			err = resumeErr
+		}
+	}()
 	attach := exec.Command("tmux", "-S", socket, "attach-session", "-f", "ignore-size", "-t", id)
 	attach.Stdin = os.Stdin
 	attach.Stdout = os.Stdout

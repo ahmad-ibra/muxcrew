@@ -204,20 +204,31 @@ func nextWaiting(rows []Pane, current string, now int64) (Pane, bool) {
 }
 
 func jumpWaiting(client string) error {
-	current, err := tm("display-message", "-p", "-c", client, "#{pane_id}")
-	if err != nil {
-		return err
-	}
-	rows, err := inventory()
-	if err != nil {
-		return err
-	}
-	p, ok := nextWaiting(rows, current, time.Now().UnixNano())
-	if !ok {
+	var err error
+	var found bool
+	duringWork(func() {
+		var current string
+		current, err = tm("display-message", "-p", "-c", client, "#{pane_id}")
+		if err != nil {
+			return
+		}
+		var rows []Pane
+		rows, err = inventory()
+		if err != nil {
+			return
+		}
+		var p Pane
+		p, found = nextWaiting(rows, current, time.Now().UnixNano())
+		if found {
+			err = server("").jump(client, p)
+		}
+	}, func(frame int) {
+		tm("display-message", "-c", client, "-d", "250", "MuxCrew  "+spinner(frame)+" Finding next agent")
+	})
+	if err == nil && !found {
 		_, err = tm("display-message", "-c", client, "MuxCrew: no pending input requests or finished agents")
-		return err
 	}
-	return (&view{client: client}).jump(p)
+	return err
 }
 
 func (s server) clients(format string) ([]string, error) {

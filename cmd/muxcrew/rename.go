@@ -70,9 +70,8 @@ func (v *view) drawRename(w, h int, style tcell.Style) {
 	const label = "Rename: "
 	edit := v.rename
 	if edit.result != nil {
-		const wheel = "|/-\\"
-		v.line(1, h-2, w, string(wheel[edit.frame%len(wheel)])+" Renaming to "+string(edit.name), style.Bold(true))
-		v.line(1, h-1, w, "Saving window and "+edit.target.Agent+" session name…", style)
+		v.line(1, h-2, w, "Saving window and "+edit.target.Agent+" session name…", style)
+		v.showProgress("Renaming to "+string(edit.name), edit.frame)
 		return
 	}
 	left := edit.name[:edit.cursor]
