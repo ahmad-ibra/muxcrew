@@ -14,16 +14,17 @@ import (
 )
 
 type event struct {
-	Input     json.RawMessage `json:"tool_input"`
-	Message   string          `json:"message"`
-	Reason    string          `json:"reason"`
-	ToolID    string          `json:"tool_use_id"`
-	RequestID string          `json:"request_id"`
-	SessionID string          `json:"session_id"`
-	Kind      string          `json:"hook_event_name"`
-	Tool      string          `json:"tool_name"`
-	Type      string          `json:"notification_type"`
-	AgentID   string          `json:"agent_id"`
+	LastMessage string          `json:"last_assistant_message"`
+	Input       json.RawMessage `json:"tool_input"`
+	Message     string          `json:"message"`
+	Reason      string          `json:"reason"`
+	ToolID      string          `json:"tool_use_id"`
+	RequestID   string          `json:"request_id"`
+	SessionID   string          `json:"session_id"`
+	Kind        string          `json:"hook_event_name"`
+	Tool        string          `json:"tool_name"`
+	Type        string          `json:"notification_type"`
+	AgentID     string          `json:"agent_id"`
 }
 
 func (e event) state() string {

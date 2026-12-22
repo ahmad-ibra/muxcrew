@@ -27,7 +27,7 @@ Run `tmux source-file ~/.tmux.conf`. Start or resume `codex` or `claude` inside 
 | Key | Action |
 | --- | --- |
 | Prefix + g | Open on the current agent, or the first agent from a shell pane. |
-| Prefix + a | Jump to the oldest input request. Press again to cycle. |
+| Prefix + a | Cycle through pending input requests, then finished agents. Oldest first in each group. |
 | j / k or ↓ / ↑ | Select the next or previous agent. |
 | h / l or ← / → | Pan the preview. |
 | Tab | Toggle scrollback. Use hjkl or arrows to scroll. |
@@ -38,7 +38,9 @@ Run `tmux source-file ~/.tmux.conf`. Start or resume `codex` or `claude` inside 
 | s, then 1 or 2 | Snooze an input request for 10 or 30 minutes. |
 | q or Esc | Close the picker. |
 
-The status bar counts pending input requests and unseen completions. Visiting a finished pane marks it seen. A snoozed request returns if it still needs input. To change the jump key, set `@muxcrew-next-key` before loading the plugin.
+Details shows the latest tool or input request during a turn. After completion, it shows a short excerpt from the final reply when available.
+
+The status bar counts pending input requests and unseen completions. Visiting a finished pane clears its count. Prefix + a can still return to it until its state changes. A snoozed request returns if it still needs input. To change the jump key, set `@muxcrew-next-key` before loading the plugin.
 
 ## Agent states and alerts
 

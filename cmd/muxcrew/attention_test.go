@@ -47,11 +47,16 @@ func TestAttentionQueue(t *testing.T) {
 	}
 	old, newer, snoozed := row("%1", 3), row("%2", 5), row("%3", 1)
 	snoozed.Until = 99
-	rows := []Pane{newer, snoozed, old, {attention: attention{State: "Finished", Seen: true}}, {attention: attention{State: "Finished"}}}
+	rows := []Pane{
+		newer, snoozed, old,
+		{ID: "%4", attention: attention{State: "Finished", Since: 2, Seen: true}},
+		{ID: "%5", attention: attention{State: "Finished", Since: 1}},
+		{ID: "%6", attention: attention{State: "Working"}},
+	}
 	if got := counts(rows, 50); got != "2 need input · 1 finished" {
 		t.Fatal(got)
 	}
-	for current, want := range map[string]string{"%4": "%1", "%1": "%2", "%2": "%1"} {
+	for current, want := range map[string]string{"%6": "%1", "%1": "%2", "%2": "%5", "%5": "%4", "%4": "%1"} {
 		if p, ok := nextWaiting(rows, current, 50); !ok || p.ID != want {
 			t.Fatalf("%s -> %s", current, p.ID)
 		}
@@ -71,6 +76,36 @@ func TestTrackingHealth(t *testing.T) {
 	}
 	p.attention, _ = p.attention.transition(event{Kind: "Stop"}, "", 100)
 	if got := p.health(100 + int64(2*time.Minute)); got != "Last hook: 2m" {
+		t.Fatal(got)
+	}
+}
+
+func TestPickerDetails(t *testing.T) {
+	now := int64(10 * time.Minute)
+	var p Pane
+	for _, tc := range []struct {
+		payload string
+		want    string
+	}{
+		{`{"hook_event_name":"SessionStart"}`, "Session started"},
+		{`{"hook_event_name":"UserPromptSubmit"}`, "Processing prompt"},
+		{`{"hook_event_name":"PreToolUse","tool_name":"Read"}`, "Running Read"},
+		{`{"hook_event_name":"PostToolUse","tool_name":"Read"}`, "Last tool: Read"},
+		{`{"hook_event_name":"Stop","last_assistant_message":"Updated the tests.\nAll passed."}`, "Updated the tests. All passed."},
+		{`{"hook_event_name":"Stop"}`, "Updated the tests. All passed."},
+		{`{"hook_event_name":"Interrupt"}`, "Turn interrupted"},
+	} {
+		var e event
+		if err := json.Unmarshal([]byte(tc.payload), &e); err != nil {
+			t.Fatal(err)
+		}
+		p.attention, _ = p.transition(e, "", now)
+		if got := p.context(now + int64(2*time.Minute)); got != tc.want+" · 2m ago" {
+			t.Errorf("%s: got %q", e.Kind, got)
+		}
+	}
+	p.attention = attention{State: "Finished", Seen: true}
+	if got := p.context(now); got != "Turn complete · seen" {
 		t.Fatal(got)
 	}
 }
