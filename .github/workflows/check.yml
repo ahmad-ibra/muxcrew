@@ -22,8 +22,22 @@ jobs:
       - name: Install tmux on Linux
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y tmux
-      - name: Install tmux on macOS
-        if: runner.os == 'macOS'
+      - name: Install prebuilt tmux on Intel macOS
+        if: matrix.os == 'macos-26-intel'
+        id: intel-tmux
+        uses: mamba-org/setup-micromamba@add3a49764cedee8ee24e82dfde87f5bc2914462 # v2.0.7
+        with:
+          environment-name: muxcrew-ci
+          create-args: --override-channels -c conda-forge tmux
+          init-shell: none
+      - name: Add Intel tmux to PATH
+        if: matrix.os == 'macos-26-intel'
+        env:
+          TMUX_ENV: ${{ steps.intel-tmux.outputs.environment-path }}
+        run: echo "$TMUX_ENV/bin" >> "$GITHUB_PATH"
+      - name: Install tmux on Apple Silicon
+        if: matrix.os == 'macos-latest'
         run: command -v tmux || brew install tmux
+      - run: tmux -V
       - run: go vet ./...
       - run: go test -race ./...
