@@ -89,7 +89,7 @@ func record(agent string, r io.Reader) error {
 	redraw := false
 	err := srv.locked(func(rows []Pane) error {
 		for _, p := range rows {
-			if p.ID != id || !strings.EqualFold(p.Agent, agent) || agent == "codex" && thread != "" && !titleMatches(p.Title, thread) {
+			if p.ID != id || !strings.EqualFold(p.Agent, agent) || agent == "codex" && thread != "" && !titleMatches(p.Title, thread) || agent == "claude" && !emittedBy(p.PID) {
 				continue
 			}
 			next, alert := p.attention.transition(e, thread, time.Now().UnixNano())
@@ -97,9 +97,6 @@ func record(agent string, r io.Reader) error {
 			if agent == "claude" {
 				next.StoreDir = os.Getenv("CLAUDE_CONFIG_DIR")
 				next.Project = claudeProject(next.StoreDir, e.Transcript, thread)
-				if e.Transcript == "" && thread == p.Thread && next.StoreDir == p.StoreDir {
-					next.Project = p.Project
-				}
 			}
 			if next.State == "Finished" && !next.Seen {
 				visible, _ := srv.clients("#{pane_id}")

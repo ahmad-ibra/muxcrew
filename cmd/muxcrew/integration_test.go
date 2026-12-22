@@ -17,12 +17,29 @@ import (
 
 func TestMain(m *testing.M) {
 	if a := filepath.Base(os.Args[0]); a == "codex" || a == "claude" {
-		if a == "claude" {
-			fmt.Println("Would you like to run the integration tests?")
-		} else {
+		if a == "codex" {
 			fmt.Println("\x1b[35mUpdated README and ran the test suite.\x1b[0m")
+			time.Sleep(4 * time.Minute)
+			return
 		}
-		time.Sleep(4 * time.Minute)
+		fmt.Println("Would you like to run the integration tests?")
+		// Claude runs hooks as its own children, so the stand-in delivers queued payloads itself.
+		for end := time.Now().Add(4 * time.Minute); time.Now().Before(end); time.Sleep(50 * time.Millisecond) {
+			queued, _ := filepath.Glob(filepath.Join(os.Getenv("MUXCREW_TEST_HOOKS"), "*.json"))
+			for _, path := range queued {
+				payload, err := os.Open(path)
+				if err != nil {
+					continue
+				}
+				c := exec.Command("muxcrew", "event", "claude")
+				c.Stdin = payload
+				if out, err := c.CombinedOutput(); err != nil {
+					_ = os.WriteFile(path+".err", fmt.Appendf(out, " %v", err), 0600)
+				}
+				payload.Close()
+				os.Remove(path)
+			}
+		}
 		return
 	}
 	os.Exit(m.Run())
@@ -56,6 +73,19 @@ func TestLiveTmux(t *testing.T) {
 	}
 	logFile := filepath.Join(dir, "notifications")
 	t.Setenv("MUXCREW_TEST_ALERT_LOG", logFile)
+	// Panes inherit the environment the server starts with, hooks included.
+	clickFile := filepath.Join(dir, "click action")
+	t.Setenv("MUXCREW_CLICK_LOG", clickFile)
+	claudeDir := filepath.Join(dir, "claude-profile")
+	t.Setenv("CLAUDE_CONFIG_DIR", claudeDir)
+	hooks := filepath.Join(dir, "hooks")
+	strayHooks := filepath.Join(dir, "stray-hooks")
+	for _, queue := range []string{hooks, strayHooks} {
+		if err := os.Mkdir(queue, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("MUXCREW_TEST_HOOKS", hooks)
 	if err := os.WriteFile(filepath.Join(bin, "osascript"), []byte("#!/bin/sh\nprintf '%s\\n' \"$@\" >> \"$MUXCREW_TEST_ALERT_LOG\"\n"), 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -296,18 +326,45 @@ func TestLiveTmux(t *testing.T) {
 		}
 	}
 	externalEvent("codex", id, `{"hook_event_name":"PermissionRequest","tool_input":{"description":"Run integration tests?"},"tool_use_id":"r1"}`)
+	sent := 0
+	claudeEvent := func(queue, payload string) {
+		t.Helper()
+		sent++
+		path := filepath.Join(queue, fmt.Sprintf("%d.json", sent))
+		if err := os.WriteFile(path+".tmp", []byte(payload), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Rename(path+".tmp", path); err != nil {
+			t.Fatal(err)
+		}
+		wait(func() bool { return !exists(path) })
+		if out, err := os.ReadFile(path + ".err"); err == nil {
+			t.Fatalf("event: %s", out)
+		}
+	}
 	const claudeID = "210ec630-5ea5-48b4-bd1c-cdd178a941e7"
-	claudeDir := filepath.Join(dir, "claude-profile")
+	const strayID = "7b0d0e52-93c4-4f0a-9d0e-2f3c1a5b6d7e"
 	project := filepath.Join(claudeDir, "projects", "-workspace")
 	if err := os.MkdirAll(project, 0700); err != nil {
 		t.Fatal(err)
 	}
 	transcript := filepath.Join(project, claudeID+".jsonl")
-	if err := os.WriteFile(transcript, []byte("{}\n"), 0600); err != nil {
+	strayTranscript := filepath.Join(project, strayID+".jsonl")
+	for _, path := range []string{transcript, strayTranscript} {
+		if err := os.WriteFile(path, []byte("{}\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	claudeEvent(hooks, fmt.Sprintf(`{"hook_event_name":"PermissionRequest","message":"Approve release?","session_id":%q,"transcript_path":%q}`, claudeID, transcript))
+	// Another Claude that inherited the pane's environment is a different conversation.
+	stray := exec.Command(filepath.Join(bin, "claude"))
+	stray.Env = append(os.Environ(), "TMUX_PANE="+two, "MUXCREW_TEST_HOOKS="+strayHooks)
+	if err := stray.Start(); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("CLAUDE_CONFIG_DIR", claudeDir)
-	externalEvent("claude", two, fmt.Sprintf(`{"hook_event_name":"PermissionRequest","message":"Approve release?","session_id":%q,"transcript_path":%q}`, claudeID, transcript))
+	defer stray.Wait()
+	defer stray.Process.Kill()
+	claudeEvent(strayHooks, fmt.Sprintf(`{"hook_event_name":"Stop","session_id":%q,"transcript_path":%q}`, strayID, strayTranscript))
 	if got := run(tool, "status"); got != "2 need input" {
 		t.Fatal(got)
 	}
@@ -375,6 +432,9 @@ func TestLiveTmux(t *testing.T) {
 	if err != nil || !strings.Contains(string(titleBytes), `"customTitle":"-ship #{session_name} ✓"`) || strings.Count(string(titleBytes), "custom-title") != 1 {
 		t.Fatalf("Claude session rename: %s, %v", titleBytes, err)
 	}
+	if other, err := os.ReadFile(strayTranscript); err != nil || string(other) != "{}\n" {
+		t.Fatalf("renamed another Claude conversation: %s, %v", other, err)
+	}
 	if got := run(tool, "list"); !strings.Contains(got, newName+"\tClaude\tNeeds input") {
 		t.Fatal("rename changed the waiting session", got)
 	}
@@ -393,8 +453,8 @@ func TestLiveTmux(t *testing.T) {
 	if due == 0 {
 		t.Fatal("missing snooze deadline")
 	}
-	externalEvent("claude", two, `{"hook_event_name":"PostToolUse"}`)
-	externalEvent("claude", two, `{"hook_event_name":"PermissionRequest","message":"A different request"}`)
+	claudeEvent(hooks, `{"hook_event_name":"PostToolUse"}`)
+	claudeEvent(hooks, `{"hook_event_name":"PermissionRequest","message":"A different request"}`)
 	before, _ := os.ReadFile(logFile)
 	run(tool, "remind", two, fmt.Sprint(due))
 	after, _ := os.ReadFile(logFile)
@@ -450,8 +510,6 @@ func TestLiveTmux(t *testing.T) {
 	}
 	agentPID := fmt.Sprint(target().PID)
 	if runtime.GOOS == "darwin" {
-		clickFile := filepath.Join(dir, "click action")
-		t.Setenv("MUXCREW_CLICK_LOG", clickFile)
 		stub := `#!/bin/sh
 printf '%s\n' "$@" > "$MUXCREW_CLICK_LOG.args"
 while [ "$#" -gt 0 ]; do
@@ -464,7 +522,7 @@ exit 1
 			t.Fatal(err)
 		}
 		for _, kind := range []string{"Stop", "PermissionRequest"} {
-			externalEvent("claude", two, fmt.Sprintf(`{"hook_event_name":%q}`, kind))
+			claudeEvent(hooks, fmt.Sprintf(`{"hook_event_name":%q}`, kind))
 			action, err := os.ReadFile(clickFile)
 			if err != nil {
 				t.Fatal(err)
