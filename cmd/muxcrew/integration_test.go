@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"errors"
 	"fmt"
 	"os"
@@ -18,6 +19,21 @@ import (
 func TestMain(m *testing.M) {
 	if a := filepath.Base(os.Args[0]); a == "codex" || a == "claude" {
 		if a == "codex" {
+			if len(os.Args) > 1 && os.Args[1] == "app-server" {
+				for !exists(os.Getenv("MUXCREW_TEST_RENAME_READY")) {
+					time.Sleep(20 * time.Millisecond)
+				}
+				fmt.Println(`{"id":1,"result":{}}`)
+				// Read the requests before closing, so the client can finish writing.
+				reader := bufio.NewReader(os.Stdin)
+				for range 3 {
+					if _, err := reader.ReadString('\n'); err != nil {
+						return
+					}
+				}
+				fmt.Println(`{"id":2,"result":{}}`)
+				return
+			}
 			fmt.Println("\x1b[35mUpdated README and ran the test suite.\x1b[0m")
 			time.Sleep(4 * time.Minute)
 			return
@@ -71,6 +87,8 @@ func TestLiveTmux(t *testing.T) {
 	if out, err := exec.Command("go", "build", "-o", tool, ".").CombinedOutput(); err != nil {
 		t.Fatalf("build: %v %s", err, out)
 	}
+	renameReady := filepath.Join(dir, "rename-ready")
+	t.Setenv("MUXCREW_TEST_RENAME_READY", renameReady)
 	logFile := filepath.Join(dir, "notifications")
 	t.Setenv("MUXCREW_TEST_ALERT_LOG", logFile)
 	// Panes inherit the environment the server starts with, hooks included.
@@ -228,10 +246,33 @@ func TestLiveTmux(t *testing.T) {
 		t.Fatal("old conversation status carried over")
 	}
 	run("tmux", "kill-pane", "-t", second)
+	run("tmux", "select-pane", "-t", id, "-T", thread)
+	daemonEvent("SessionStart", true)
 	// Launch the actual dashboard on a pty and inspect its visible output.
 	picker := run("tmux", "new-window", "-d", "-P", "-F", "#{pane_id}", "-n", "picker", shellQuote(tool)+" view")
 	wait(func() bool {
 		return strings.Contains(run("tmux", "capture-pane", "-p", "-t", picker), "release review")
+	})
+	// Hold a real picker rename inside the stand-in Codex RPC until the wheel advances.
+	run("tmux", "send-keys", "-t", picker, "R", "Enter")
+	frame := func() string {
+		screen := run("tmux", "capture-pane", "-p", "-t", picker)
+		for _, line := range strings.Split(screen, "\n") {
+			if before, _, ok := strings.Cut(line, " Renaming to release review"); ok {
+				return strings.TrimSpace(before)
+			}
+		}
+		return ""
+	}
+	var first string
+	wait(func() bool { first = frame(); return first != "" })
+	run("tmux", "send-keys", "-t", picker, "Enter", "q")
+	wait(func() bool { next := frame(); return next != "" && next != first })
+	if err := os.WriteFile(renameReady, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	wait(func() bool {
+		return strings.Contains(run("tmux", "capture-pane", "-p", "-t", picker), "Renamed window and Codex session to release review")
 	})
 	// Compare the actual colored terminal output in both live and scrollback views.
 	for _, scrollback := range []bool{false, true} {
@@ -426,7 +467,7 @@ func TestLiveTmux(t *testing.T) {
 	run("tmux", "send-keys", "-l", "-t", testPicker, "--", newName)
 	run("tmux", "send-keys", "-t", testPicker, "Enter")
 	wait(func() bool {
-		return run("tmux", "display", "-p", "-t", two, "#{window_name}") == newName && strings.Contains(capture(), newName)
+		return run("tmux", "display", "-p", "-t", two, "#{window_name}") == newName && strings.Contains(capture(), "Renamed window and Claude session to "+newName)
 	})
 	titleBytes, err := os.ReadFile(transcript)
 	if err != nil || !strings.Contains(string(titleBytes), `"customTitle":"-ship #{session_name} ✓"`) || strings.Count(string(titleBytes), "custom-title") != 1 {

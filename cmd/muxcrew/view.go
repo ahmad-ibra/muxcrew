@@ -15,6 +15,8 @@ import (
 
 const interactionPrefix = "__muxcrew_popup_"
 
+var pickerAccent = tcell.StyleDefault.Foreground(tcell.NewHexColor(0x76d6d2))
+
 type view struct {
 	screen                   tcell.Screen
 	rows                     []Pane
@@ -75,7 +77,7 @@ func (v *view) draw() {
 	s.Clear()
 	w, h := s.Size()
 	plain := tcell.StyleDefault
-	accent := plain.Foreground(tcell.NewHexColor(0x76d6d2))
+	accent := pickerAccent
 	muted := plain.Foreground(tcell.NewHexColor(0x929fb4))
 	selectedBG := tcell.NewHexColor(0x32445a)
 	v.line(1, 0, w, "MuxCrew", accent.Bold(true))
@@ -221,6 +223,28 @@ func dashboard(client string) error {
 	}()
 	for {
 		event := screen.PollEvent()
+		if edit := v.rename; edit != nil && edit.result != nil {
+			select {
+			case message := <-edit.result:
+				v.rename = nil
+				ticker.Reset(time.Second)
+				v.refresh()
+				v.message = message
+				v.draw()
+			default:
+				switch event.(type) {
+				case *tcell.EventInterrupt:
+					edit.frame++
+					w, h := screen.Size()
+					v.drawRename(w, h, pickerAccent)
+					screen.Show()
+				case *tcell.EventResize:
+					screen.Sync()
+					v.draw()
+				}
+			}
+			continue
+		}
 		switch e := event.(type) {
 		case *tcell.EventInterrupt:
 			v.refresh()
@@ -229,6 +253,9 @@ func dashboard(client string) error {
 		case *tcell.EventKey:
 			if v.rename != nil {
 				v.editName(e)
+				if v.rename != nil && v.rename.result != nil {
+					ticker.Reset(100 * time.Millisecond)
+				}
 				v.draw()
 				continue
 			}

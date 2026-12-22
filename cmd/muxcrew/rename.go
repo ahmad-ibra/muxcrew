@@ -15,6 +15,8 @@ type renameEditor struct {
 	target Pane
 	name   []rune
 	cursor int
+	result <-chan string // Non-nil while the submitted rename is running.
+	frame  int
 }
 
 func (v *view) editName(e *tcell.EventKey) {
@@ -29,9 +31,11 @@ func (v *view) editName(e *tcell.EventKey) {
 			v.message = "Enter a window name"
 			return
 		}
-		v.message = renameSelection(edit.target, name)
-		v.rename = nil
-		v.refresh()
+		result := make(chan string, 1)
+		edit.result = result
+		edit.name = []rune(name)
+		target := edit.target
+		go func() { result <- renameSelection(target, name) }()
 	case tcell.KeyLeft:
 		edit.cursor = max(0, edit.cursor-1)
 	case tcell.KeyRight:
@@ -65,6 +69,12 @@ func (v *view) editName(e *tcell.EventKey) {
 func (v *view) drawRename(w, h int, style tcell.Style) {
 	const label = "Rename: "
 	edit := v.rename
+	if edit.result != nil {
+		const wheel = "|/-\\"
+		v.line(1, h-2, w, string(wheel[edit.frame%len(wheel)])+" Renaming to "+string(edit.name), style.Bold(true))
+		v.line(1, h-1, w, "Saving window and "+edit.target.Agent+" session name…", style)
+		return
+	}
 	left := edit.name[:edit.cursor]
 	skip := 0
 	col := len(label) + 1 + runewidth.StringWidth(string(left))
