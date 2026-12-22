@@ -91,6 +91,28 @@ func (a attention) transition(e event, thread string, now int64) (attention, boo
 		a = attention{Agent: a.Agent, PID: a.PID, Thread: thread, State: state, Since: now}
 	}
 	a.LastHook = now
+	switch e.Kind {
+	case "SessionStart":
+		a.Detail = "Session started"
+	case "Interrupt":
+		a.Detail = "Turn interrupted"
+	case "StopFailure":
+		a.Detail = "Turn stopped after an error"
+	case "UserPromptSubmit":
+		a.Detail = "Processing prompt"
+	case "PreToolUse", "PostToolUse":
+		if tool := summary(e.Tool); state == "Working" && tool != "" {
+			if e.Kind == "PreToolUse" {
+				a.Detail = "Running " + tool
+			} else {
+				a.Detail = "Last tool: " + tool
+			}
+		}
+	case "Stop":
+		if message := summary(e.LastMessage); message != "" {
+			a.Detail = message
+		}
+	}
 	if state == "Needs input" {
 		if id != "" {
 			a.RequestID = id
@@ -314,13 +336,39 @@ func (p Pane) context(now int64) string {
 		}
 		if p.Detail != "" {
 			parts = append(parts, p.Detail)
+		} else if len(parts) == 0 {
+			parts = append(parts, "Awaiting your response")
 		}
 		return strings.Join(parts, " · ")
-	case p.State == "Finished" && p.Seen:
-		return "seen"
-	default:
-		return ""
+	case p.State == "Tracking":
+		return "Awaiting an agent hook"
 	}
+	detail := p.Detail
+	if detail == "" {
+		switch p.State {
+		case "Finished":
+			detail = "Turn complete"
+		case "Working":
+			detail = "Processing turn"
+		case "Idle":
+			detail = "Ready for a prompt"
+		}
+	}
+	stamp := p.Since
+	if p.State == "Working" && p.LastHook > 0 {
+		stamp = p.LastHook
+	}
+	if stamp > 0 {
+		elapsed := age(stamp, now)
+		if elapsed != "now" {
+			elapsed += " ago"
+		}
+		detail += " · " + elapsed
+	}
+	if p.State == "Finished" && p.Seen {
+		detail += " · seen"
+	}
+	return detail
 }
 func (p Pane) health(now int64) string {
 	if p.LastHook > 0 {

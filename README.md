@@ -38,6 +38,8 @@ Run `tmux source-file ~/.tmux.conf`. Start or resume `codex` or `claude` inside 
 | s, then 1 or 2 | Snooze an input request for 10 or 30 minutes. |
 | q or Esc | Close the picker. |
 
+Details shows the latest tool or input request during a turn. After completion, it shows a short excerpt from the final reply when available.
+
 The status bar counts pending input requests and unseen completions. Visiting a finished pane clears its count. Prefix + a can still return to it until its state changes. A snoozed request returns if it still needs input. To change the jump key, set `@muxcrew-next-key` before loading the plugin.
 
 ## Agent states and alerts

@@ -79,3 +79,33 @@ func TestTrackingHealth(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestPickerDetails(t *testing.T) {
+	now := int64(10 * time.Minute)
+	var p Pane
+	for _, tc := range []struct {
+		payload string
+		want    string
+	}{
+		{`{"hook_event_name":"SessionStart"}`, "Session started"},
+		{`{"hook_event_name":"UserPromptSubmit"}`, "Processing prompt"},
+		{`{"hook_event_name":"PreToolUse","tool_name":"Read"}`, "Running Read"},
+		{`{"hook_event_name":"PostToolUse","tool_name":"Read"}`, "Last tool: Read"},
+		{`{"hook_event_name":"Stop","last_assistant_message":"Updated the tests.\nAll passed."}`, "Updated the tests. All passed."},
+		{`{"hook_event_name":"Stop"}`, "Updated the tests. All passed."},
+		{`{"hook_event_name":"Interrupt"}`, "Turn interrupted"},
+	} {
+		var e event
+		if err := json.Unmarshal([]byte(tc.payload), &e); err != nil {
+			t.Fatal(err)
+		}
+		p.attention, _ = p.transition(e, "", now)
+		if got := p.context(now + int64(2*time.Minute)); got != tc.want+" · 2m ago" {
+			t.Errorf("%s: got %q", e.Kind, got)
+		}
+	}
+	p.attention = attention{State: "Finished", Seen: true}
+	if got := p.context(now); got != "Turn complete · seen" {
+		t.Fatal(got)
+	}
+}

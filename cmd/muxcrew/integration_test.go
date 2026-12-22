@@ -331,7 +331,7 @@ func TestLiveTmux(t *testing.T) {
 	side := run("tmux", "split-window", "-d", "-P", "-F", "#{pane_id}", "-t", id, "sleep 240")
 	run("tmux", "select-pane", "-t", side)
 	externalEvent("codex", id, `{"hook_event_name":"UserPromptSubmit"}`)
-	externalEvent("codex", id, `{"hook_event_name":"Stop"}`)
+	externalEvent("codex", id, `{"hook_event_name":"Stop","last_assistant_message":"Tests passed"}`)
 	if got := run(tool, "status"); got != "1 needs input · 1 finished" {
 		t.Fatal(got)
 	}
@@ -342,7 +342,8 @@ func TestLiveTmux(t *testing.T) {
 	testPicker := run("tmux", "new-window", "-d", "-P", "-F", "#{pane_id}", "-n", "attention-picker", shellQuote(tool)+" view")
 	capture := func() string { return run("tmux", "capture-pane", "-p", "-t", testPicker) }
 	wait(func() bool {
-		return strings.Contains(capture(), "Approve release?") && strings.Contains(capture(), "Last hook:")
+		view := capture()
+		return strings.Contains(view, "Approve release?") && strings.Contains(view, "Tests passed") && strings.Contains(view, "Last hook:")
 	})
 	run("tmux", "send-keys", "-t", testPicker, "R")
 	wait(func() bool { return strings.Contains(capture(), "Rename: two") })
