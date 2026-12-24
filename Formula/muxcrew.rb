@@ -16,6 +16,17 @@ class Muxcrew < Formula
   def install
     system "go", "build", *std_go_args, "./cmd/muxcrew"
     libexec.install "muxcrew.tmux"
+    if OS.mac?
+      notifier = Formula["terminal-notifier"].opt_prefix
+      app = libexec/"MuxCrew.app"
+      cp_r notifier/"terminal-notifier.app", app
+      (app/"Contents/Resources").install notifier/"LICENSE.md" => "terminal-notifier-LICENSE.md"
+      plist = app/"Contents/Info.plist"
+      system "/usr/bin/plutil", "-replace", "CFBundleIdentifier", "-string", "io.github.ahmad-ibra.muxcrew", plist
+      system "/usr/bin/plutil", "-replace", "CFBundleName", "-string", "MuxCrew", plist
+      system "/usr/bin/plutil", "-replace", "CFBundleDisplayName", "-string", "MuxCrew", plist
+      system "/usr/bin/codesign", "--force", "--sign", "-", app
+    end
     (pkgshare/"muxcrew.tmux").write_env_script opt_libexec/"muxcrew.tmux",
       PATH: "#{opt_bin}:#{HOMEBREW_PREFIX}/bin:$PATH"
   end
@@ -33,6 +44,12 @@ class Muxcrew < Formula
     system opt_bin/"muxcrew", "hooks", "remove"
     refute_path_exists hooks_path
 
+    if OS.mac?
+      app = libexec/"MuxCrew.app"
+      assert_equal "io.github.ahmad-ibra.muxcrew",
+                   shell_output("/usr/bin/plutil -extract CFBundleIdentifier raw #{app}/Contents/Info.plist").strip
+      system "/usr/bin/codesign", "--verify", "--strict", app
+    end
     assert_predicate pkgshare/"muxcrew.tmux", :executable?
   end
 end

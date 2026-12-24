@@ -36,34 +36,42 @@ func (v *view) editName(e *tcell.EventKey) {
 		edit.name = []rune(name)
 		target := edit.target
 		go func() { result <- renameSelection(target, name) }()
+	default:
+		edit.name, edit.cursor = editText(edit.name, edit.cursor, e)
+	}
+}
+
+func editText(text []rune, cursor int, e *tcell.EventKey) ([]rune, int) {
+	switch e.Key() {
 	case tcell.KeyLeft:
-		edit.cursor = max(0, edit.cursor-1)
+		cursor = max(0, cursor-1)
 	case tcell.KeyRight:
-		edit.cursor = min(len(edit.name), edit.cursor+1)
+		cursor = min(len(text), cursor+1)
 	case tcell.KeyHome, tcell.KeyCtrlA:
-		edit.cursor = 0
+		cursor = 0
 	case tcell.KeyEnd, tcell.KeyCtrlE:
-		edit.cursor = len(edit.name)
+		cursor = len(text)
 	case tcell.KeyCtrlU:
-		edit.name = nil
-		edit.cursor = 0
+		text = nil
+		cursor = 0
 	case tcell.KeyBackspace, tcell.KeyBackspace2:
-		if edit.cursor > 0 {
-			edit.cursor--
-			edit.name = append(edit.name[:edit.cursor], edit.name[edit.cursor+1:]...)
+		if cursor > 0 {
+			cursor--
+			text = append(text[:cursor], text[cursor+1:]...)
 		}
 	case tcell.KeyDelete:
-		if edit.cursor < len(edit.name) {
-			edit.name = append(edit.name[:edit.cursor], edit.name[edit.cursor+1:]...)
+		if cursor < len(text) {
+			text = append(text[:cursor], text[cursor+1:]...)
 		}
 	case tcell.KeyRune:
 		if r := e.Rune(); !unicode.IsControl(r) {
-			edit.name = append(edit.name, 0)
-			copy(edit.name[edit.cursor+1:], edit.name[edit.cursor:])
-			edit.name[edit.cursor] = r
-			edit.cursor++
+			text = append(text, 0)
+			copy(text[cursor+1:], text[cursor:])
+			text[cursor] = r
+			cursor++
 		}
 	}
+	return text, cursor
 }
 
 func (v *view) drawRename(w, h int, style tcell.Style) {
@@ -75,19 +83,23 @@ func (v *view) drawRename(w, h int, style tcell.Style) {
 		v.showProgress("Renaming to "+string(edit.name), edit.frame)
 		return
 	}
-	left := edit.name[:edit.cursor]
-	skip := 0
-	col := len(label) + 1 + runewidth.StringWidth(string(left))
-	for col >= w && skip < len(left) {
-		col -= runewidth.RuneWidth(left[skip])
-		skip++
-	}
-	v.line(1, h-2, w, label+string(edit.name[skip:]), style)
+	v.drawText(1, h-2, w, label, edit.name, edit.cursor, style)
 	if v.message != "" {
 		v.line(1, h-3, w, v.message, tcell.StyleDefault.Foreground(tcell.NewHexColor(0xffcb75)))
 	}
 	v.actionBar(shortcut{"Enter", "Save name"}, shortcut{"Esc", "Cancel"}, false, shortcut{"Ctrl-u", "Clear"})
-	if col < w && h >= 2 {
-		v.screen.ShowCursor(col, h-2)
+}
+
+func (v *view) drawText(x, y, w int, label string, text []rune, cursor int, style tcell.Style) {
+	left := text[:cursor]
+	skip := 0
+	col := len(label) + x + runewidth.StringWidth(string(left))
+	for col >= w && skip < len(left) {
+		col -= runewidth.RuneWidth(left[skip])
+		skip++
+	}
+	v.line(x, y, w, label+string(text[skip:]), style)
+	if col < w && y >= 0 {
+		v.screen.ShowCursor(col, y)
 	}
 }

@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -49,14 +50,14 @@ func TestAttentionQueue(t *testing.T) {
 	snoozed.Until = 99
 	rows := []Pane{
 		newer, snoozed, old,
-		{ID: "%4", attention: attention{State: "Finished", Since: 2, Seen: true}},
-		{ID: "%5", attention: attention{State: "Finished", Since: 1}},
+		{ID: "%4", attention: attention{State: "Ready", Since: 2, Seen: true}},
+		{ID: "%5", attention: attention{State: "Ready", Since: 1}},
 		{ID: "%6", attention: attention{State: "Working"}},
 	}
-	if got := counts(rows, 50); got != "2 need input · 1 finished" {
+	if got := counts(rows, 50); got != "2 need input · 1 reply" {
 		t.Fatal(got)
 	}
-	for current, want := range map[string]string{"%6": "%1", "%1": "%2", "%2": "%5", "%5": "%4", "%4": "%1"} {
+	for current, want := range map[string]string{"%6": "%1", "%1": "%2", "%2": "%5", "%5": "%1", "%4": "%1"} {
 		if p, ok := nextWaiting(rows, current, 50); !ok || p.ID != want {
 			t.Fatalf("%s -> %s", current, p.ID)
 		}
@@ -67,11 +68,11 @@ func TestAttentionQueue(t *testing.T) {
 }
 func TestTrackingHealth(t *testing.T) {
 	p := Pane{attention: readAttention("Codex:20:Finished", "Codex", 21, "")}
-	if p.State != "Tracking" || !strings.Contains(p.health(10), "awaiting first hook") {
+	if p.State != "Awaiting hook" || !strings.Contains(p.health(10), "awaiting first hook") {
 		t.Fatal(p)
 	}
 	p.attention = readAttention("Codex:21:Finished", "Codex", 21, "")
-	if p.State != "Finished" || !strings.Contains(p.health(10), "time unavailable") {
+	if p.State != "Ready" || !strings.Contains(p.health(10), "time unavailable") {
 		t.Fatal(p)
 	}
 	p.attention, _ = p.attention.transition(event{Kind: "Stop"}, "", 100)
@@ -88,11 +89,11 @@ func TestPickerDetails(t *testing.T) {
 		want    string
 	}{
 		{`{"hook_event_name":"SessionStart"}`, "Session started"},
-		{`{"hook_event_name":"UserPromptSubmit"}`, "Processing prompt"},
-		{`{"hook_event_name":"PreToolUse","tool_name":"Read"}`, "Running Read"},
-		{`{"hook_event_name":"PostToolUse","tool_name":"Read"}`, "Last tool: Read"},
-		{`{"hook_event_name":"Stop","last_assistant_message":"Updated the tests.\nAll passed."}`, "Updated the tests. All passed."},
-		{`{"hook_event_name":"Stop"}`, "Updated the tests. All passed."},
+		{`{"hook_event_name":"UserPromptSubmit"}`, "Processing prompt · turn started"},
+		{`{"hook_event_name":"PreToolUse","tool_name":"Read"}`, "Running Read · turn started"},
+		{`{"hook_event_name":"PostToolUse","tool_name":"Read"}`, "Last tool: Read · turn started"},
+		{`{"hook_event_name":"Stop","last_assistant_message":"Updated the tests.\nAll passed."}`, "New reply"},
+		{`{"hook_event_name":"Stop"}`, "New reply"},
 		{`{"hook_event_name":"Interrupt"}`, "Turn interrupted"},
 	} {
 		var e event
@@ -100,12 +101,63 @@ func TestPickerDetails(t *testing.T) {
 			t.Fatal(err)
 		}
 		p.attention, _ = p.transition(e, "", now)
-		if got := p.context(now + int64(2*time.Minute)); got != tc.want+" · 2m ago" {
+		want := tc.want + " · 2m ago"
+		if strings.HasSuffix(tc.want, "turn started") {
+			want = tc.want + " 2m ago"
+		}
+		if got := p.context(now + int64(2*time.Minute)); got != want {
 			t.Errorf("%s: got %q", e.Kind, got)
 		}
 	}
-	p.attention = attention{State: "Finished", Seen: true}
-	if got := p.context(now); got != "Turn complete · seen" {
+	p.attention = attention{State: "Ready", Seen: true}
+	if got := p.context(now); got != "Reply ready" {
 		t.Fatal(got)
+	}
+}
+
+func TestActivityDetailsAndIdentity(t *testing.T) {
+	a := attention{Agent: "Codex", PID: 12, Thread: "one"}
+	a.Draft = "next"
+	update := func(raw string) {
+		t.Helper()
+		var e event
+		if err := json.Unmarshal([]byte(raw), &e); err != nil {
+			t.Fatal(err)
+		}
+		a, _ = a.transition(e, "one", a.LastHook+1)
+	}
+	update(`{"hook_event_name":"UserPromptSubmit"}`)
+	update(`{"hook_event_name":"PreToolUse","tool_name":"functions.exec_command","tool_input":{"cmd":"go test ./...","workdir":"api"}}`)
+	if a.Detail != "Running go test ./... in api" {
+		t.Fatal(a.Detail)
+	}
+	update(`{"hook_event_name":"PermissionRequest","tool_name":"Bash","tool_input":{"command":"go test ./..."}}`)
+	if a.Detail != "Approve go test ./..." {
+		t.Fatal(a.Detail)
+	}
+	update(`{"hook_event_name":"PostToolUse","tool_name":"Bash","tool_input":{"command":"gh pr checks --json bucket"},"tool_response":{"stdout":"[{\"bucket\":\"pass\"},{\"bucket\":\"pass\"}]"}}`)
+	update(`{"hook_event_name":"Stop","last_assistant_message":"I took a look. https://github.com/example/work/pull/21"}`)
+	if a.Detail != "https://github.com/example/work/pull/21 · 2/2 checks passed" || a.Draft != "next" {
+		t.Fatal(a)
+	}
+	update(`{"hook_event_name":"UserPromptSubmit"}`)
+	update(`{"hook_event_name":"Stop","last_assistant_message":"I checked the docs.\nShould I publish them?"}`)
+	if a.Detail != "Agent asked: Should I publish them?" || a.Outcome != "" {
+		t.Fatal(a)
+	}
+	before := len(a.History)
+	update(`{"hook_event_name":"Stop"}`)
+	if len(a.History) != before {
+		t.Fatal("duplicate stop added history")
+	}
+	a, _ = a.transition(event{Kind: "SessionStart"}, "two", 500)
+	if len(a.History) != 1 || a.Draft != "" {
+		t.Fatal("conversation inherited private activity")
+	}
+	for i := range 35 {
+		a.remember(int64(i), fmt.Sprint(i))
+	}
+	if len(a.History) != 16 || a.History[0].Text != "19" {
+		t.Fatal(a.History)
 	}
 }

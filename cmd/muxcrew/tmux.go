@@ -161,7 +161,7 @@ func rank(s string) int {
 	switch s {
 	case "Needs input":
 		return 0
-	case "Finished":
+	case "Ready":
 		return 1
 	case "Working":
 		return 2

@@ -72,7 +72,7 @@ func (v *view) actionBar(primary, exit shortcut, withKeys bool, secondary ...sho
 // same shortcut definitions drive both, so key names stay consistent.
 func (v *view) pickerActions() (shortcut, []shortcut) {
 	if v.selected >= len(v.rows) {
-		return shortcut{"S", "Resume agents"}, nil
+		return shortcut{"S", "Resume agents"}, []shortcut{{"i", "Toggle inbox"}}
 	}
 	primary := shortcut{"Enter", "Jump"}
 	actions := []shortcut{{"j/k", "Select"}, {"S", "Resume"}, {"r", "Interact"}, {"R", "Rename"}, {"Tab", "Scrollback"}, {"h/l", "Pan"}, {"0–9", "Jump to window"}}
@@ -83,6 +83,18 @@ func (v *view) pickerActions() (shortcut, []shortcut) {
 	if v.rows[v.selected].State == "Needs input" {
 		actions = append([]shortcut{{"s", "Snooze"}}, actions...)
 	}
+	p := v.rows[v.selected]
+	if p.State == "Ready" {
+		label := "Keep for later"
+		if p.Kept {
+			label = "Remove from inbox"
+		}
+		actions = append([]shortcut{{"K", label}, {"x", "Dismiss reply"}}, actions...)
+	}
+	if p.Draft != "" && (p.State == "Ready" || p.State == "Idle") {
+		actions = append([]shortcut{{"D", "Send draft"}}, actions...)
+	}
+	actions = append(actions, shortcut{"i", "Toggle inbox"}, shortcut{"H", "Since last visit"}, shortcut{"d", "Edit next task"})
 	return primary, actions
 }
 
@@ -96,7 +108,12 @@ func (v *view) pickerFooter(now int64) {
 	if v.message != "" {
 		v.line(1, h-2, w, v.message, tcell.StyleDefault.Foreground(tcell.NewHexColor(0xffcb75)))
 	} else if v.selected < len(v.rows) {
-		v.line(1, h-2, w, v.rows[v.selected].context(now), footerText)
+		p := v.rows[v.selected]
+		detail := p.context(now)
+		if p.Draft != "" {
+			detail = "Next task · " + p.Draft
+		}
+		v.line(1, h-2, w, detail, footerText)
 	}
 	primary, actions := v.pickerActions()
 	// Keep the footer quiet even on an ultrawide display.

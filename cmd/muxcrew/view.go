@@ -26,10 +26,12 @@ type view struct {
 	previewUp, previewLeft   int
 	message, client, session string
 	snoozeTarget             *Pane
+	onlyInbox                bool
 	showKeys                 bool
 	keysOffset               int
 	resume                   *resumeDialog
 	rename                   *renameEditor
+	inbox                    *inboxDialog
 }
 
 func (v *view) line(x, y, limit int, s string, style tcell.Style) {
@@ -62,6 +64,9 @@ func (v *view) refresh() {
 		v.message = err.Error()
 		return
 	}
+	if v.onlyInbox {
+		rows = inboxRows(rows, time.Now().UnixNano())
+	}
 	v.rows = rows
 	if !v.selectPane(selected) {
 		v.selected = 0
@@ -79,6 +84,10 @@ func (v *view) selectPane(id string) bool {
 }
 
 func (v *view) draw() {
+	if v.inbox != nil {
+		v.drawInbox()
+		return
+	}
 	if v.showKeys {
 		v.drawKeys()
 		return
@@ -105,7 +114,13 @@ func (v *view) draw() {
 	accent := pickerAccent
 	muted := plain.Foreground(tcell.NewHexColor(0x929fb4))
 	selectedBG := tcell.NewHexColor(0x32445a)
-	v.line(1, 0, w, "MuxCrew", accent.Bold(true))
+	heading := "MuxCrew"
+	if v.onlyInbox {
+		heading = "MuxCrew · Inbox"
+	} else if label := counts(v.rows, time.Now().UnixNano()); label != "" {
+		heading += "   Inbox · " + label + "  [i]"
+	}
+	v.line(1, 0, w, heading, accent.Bold(true))
 	// Reserve space for the status on narrow terminals.
 	agentX := max(1, min(31, w-21))
 	statusX := min(w, agentX+10)
@@ -129,7 +144,7 @@ func (v *view) draw() {
 		}
 		status := style
 		switch p.State {
-		case "Tracking":
+		case "Awaiting hook":
 			status = status.Foreground(tcell.NewHexColor(0xd2b5fa))
 		case "Idle":
 			status = status.Foreground(tcell.NewHexColor(0xafc1cb))
@@ -137,7 +152,7 @@ func (v *view) draw() {
 			status = status.Foreground(tcell.NewHexColor(0xffcb75)).Bold(true)
 		case "Working":
 			status = status.Foreground(tcell.NewHexColor(0x83c5ff))
-		case "Finished":
+		case "Ready":
 			status = status.Foreground(tcell.NewHexColor(0x8dd4a8))
 		}
 		v.line(1, y, agentX-1, p.Window+"  "+p.Target(), style)
@@ -146,7 +161,11 @@ func (v *view) draw() {
 		v.line(statusX+13, y, w, p.context(now), style)
 	}
 	if len(v.rows) == 0 {
-		v.line(1, 3, w, "No Claude Code or Codex panes found.", plain)
+		empty := "No Claude Code or Codex panes found."
+		if v.onlyInbox {
+			empty = "Inbox is clear. Press i to see all agents."
+		}
+		v.line(1, 3, w, empty, plain)
 	}
 	if v.selected < len(v.rows) {
 		y := height + 4
@@ -193,6 +212,8 @@ func dashboard(client string) error {
 		return err
 	}
 	defer screen.Fini()
+	screen.EnablePaste()
+	pasting := false
 	v := view{screen: screen}
 	var activePane string
 	v.wait("Opening picker", func() {
@@ -251,14 +272,37 @@ func dashboard(client string) error {
 			continue
 		}
 		switch e := event.(type) {
+		case *tcell.EventPaste:
+			pasting = e.Start()
+			continue
 		case *tcell.EventInterrupt:
-			if v.resume != nil || v.showKeys {
+			if v.resume != nil || v.showKeys || v.inbox != nil {
 				continue
 			}
 			v.refresh()
 		case *tcell.EventResize:
 			screen.Sync()
 		case *tcell.EventKey:
+			if pasting {
+				if d := v.inbox; d != nil && d.mode == "draft" && len(d.text) < draftLimit {
+					key := e
+					if e.Key() == tcell.KeyEnter || e.Key() == tcell.KeyTab {
+						key = tcell.NewEventKey(tcell.KeyRune, ' ', 0)
+					}
+					if key.Key() == tcell.KeyRune {
+						d.text, d.cursor = editText(d.text, d.cursor, key)
+					}
+				} else if v.rename != nil && e.Key() == tcell.KeyRune {
+					v.editName(e)
+				}
+				v.draw()
+				continue
+			}
+			if v.inbox != nil {
+				v.inboxKey(e)
+				v.draw()
+				continue
+			}
 			if v.showKeys {
 				switch {
 				case e.Rune() == 'j' || e.Key() == tcell.KeyDown:
@@ -359,6 +403,29 @@ func dashboard(client string) error {
 				}
 			case tcell.KeyRune:
 				switch r := e.Rune(); {
+				case r == 'i':
+					v.onlyInbox = !v.onlyInbox
+					v.resetPreview()
+					v.message = ""
+					v.refresh()
+				case r == 'x' && v.selected < len(v.rows):
+					v.inboxAction(v.rows[v.selected], "dismiss", "")
+				case (r == 'H' || r == 'd' || r == 'D' || r == 'K') && v.selected < len(v.rows):
+					p := v.rows[v.selected]
+					switch r {
+					case 'H':
+						v.openInbox("history", p)
+					case 'd':
+						v.openInbox("draft", p)
+					case 'K':
+						v.inboxAction(p, "keep", "")
+					case 'D':
+						if (p.State == "Ready" || p.State == "Idle") && p.Draft != "" {
+							v.openInbox("send", p)
+						} else {
+							v.message = "Send a saved draft when the agent is ready or idle"
+						}
+					}
 				case r == '?':
 					v.showKeys = true
 					v.keysOffset = 0
@@ -439,6 +506,10 @@ func prepareInteraction(p Pane) (socket, id string, err error) {
 }
 
 func (v *view) interact(p Pane) error {
+	return v.openInteraction(p, false)
+}
+
+func (v *view) openInteraction(p Pane, draft bool) error {
 	var socket, id string
 	var err error
 	signals := make(chan os.Signal, 1)
@@ -454,6 +525,15 @@ func (v *view) interact(p Pane) error {
 		v.wait("Returning to picker", cleanup)
 		v.message = err.Error()
 		return nil
+	}
+	if draft {
+		v.wait("Opening draft", func() { v.message, err = updateInbox(p, "stage", p.Draft) })
+		if err != nil {
+			cleanup()
+			v.message = err.Error()
+			return nil
+		}
+		tm("set-option", "-t", id, "status-format[0]", "#[bg=#76d6d2,fg=#18282d,bold] Enter #[default] Send in agent    F12  Back to picker   #[align=right]Review your prompt ")
 	}
 	if err := v.screen.Suspend(); err != nil {
 		cleanup()

@@ -17,11 +17,13 @@ import (
 // The pane option disappears along with its pane. Identity checks also discard
 // old events after an agent restarts or a Codex pane resumes another thread.
 type attention struct {
-	Agent     string
-	PID       int
-	Thread    string `json:",omitempty"`
-	StoreDir  string `json:",omitempty"` // Agent profile used by the hook.
-	Project   string `json:",omitempty"` // Claude transcript directory under projects/.
+	Agent    string
+	PID      int
+	Thread   string `json:",omitempty"`
+	StoreDir string `json:",omitempty"` // Agent profile used by the hook.
+	Project  string `json:",omitempty"` // Claude transcript directory under projects/.
+	activity
+	Kept      bool `json:",omitempty"`
 	State     string
 	Since     int64  `json:",omitempty"` // Nanoseconds identify a particular occurrence, including same-second turns.
 	LastHook  int64  `json:",omitempty"`
@@ -46,7 +48,13 @@ func readAttention(raw, agent string, pid int, title string) attention {
 		}
 	}
 	if a.Agent != agent || a.PID != pid || agent == "Codex" && a.Thread != "" && !titleMatches(title, a.Thread) {
-		return attention{Agent: agent, PID: pid, State: "Tracking"}
+		return attention{Agent: agent, PID: pid, State: "Awaiting hook"}
+	}
+	switch a.State {
+	case "Finished":
+		a.State, a.Detail = "Ready", ""
+	case "Tracking":
+		a.State = "Awaiting hook"
 	}
 	return a
 }
@@ -83,6 +91,13 @@ func (e event) request() (id, detail string) {
 func (a attention) transition(e event, thread string, now int64) (attention, bool) {
 	state := e.state()
 	id, detail := e.request()
+	op := e.operation()
+	if state == "Needs input" && e.Kind == "PermissionRequest" && op != "" && (op != e.Tool || detail == "") {
+		detail = summary("Approve " + op)
+	}
+	if thread != a.Thread {
+		a.activity = activity{}
+	}
 	changed := state != a.State || thread != a.Thread
 	if state == "Needs input" && !changed {
 		// One request may arrive as PreToolUse, PermissionRequest and Notification.
@@ -90,29 +105,41 @@ func (a attention) transition(e event, thread string, now int64) (attention, boo
 			id == "" && a.RequestID == "" && detail != "" && a.Detail != "" && detail != a.Detail && e.Kind != "Notification"
 	}
 	if changed || a.Since == 0 {
-		a = attention{Agent: a.Agent, PID: a.PID, Thread: thread, State: state, Since: now}
+		a = attention{activity: a.activity, Agent: a.Agent, PID: a.PID, Thread: thread, State: state, Since: now}
 	}
 	a.LastHook = now
 	switch e.Kind {
 	case "SessionStart":
+		a.TurnStart, a.Outcome = 0, ""
 		a.Detail = "Session started"
 	case "Interrupt":
 		a.Detail = "Turn interrupted"
 	case "StopFailure":
 		a.Detail = "Turn stopped after an error"
+		if reason := summary(e.Reason); reason != "" {
+			a.Detail = summary("Stopped: " + reason)
+		}
 	case "UserPromptSubmit":
+		a.TurnStart = now
+		a.Outcome = ""
 		a.Detail = "Processing prompt"
 	case "PreToolUse", "PostToolUse":
-		if tool := summary(e.Tool); state == "Working" && tool != "" {
+		if tool := op; state == "Working" && tool != "" {
 			if e.Kind == "PreToolUse" {
 				a.Detail = "Running " + tool
 			} else {
 				a.Detail = "Last tool: " + tool
+				if outcome := e.toolOutcome(tool); outcome != "" {
+					a.Detail, a.Outcome = outcome, outcome
+				}
 			}
 		}
 	case "Stop":
-		if message := summary(e.LastMessage); message != "" {
+		if message := replyDetail(e.LastMessage, a.Outcome); message != "" || a.Detail == "" {
 			a.Detail = message
+		}
+		if a.Detail == "" {
+			a.Detail = "Reply ready"
 		}
 	}
 	if state == "Needs input" {
@@ -123,7 +150,10 @@ func (a attention) transition(e event, thread string, now int64) (attention, boo
 			a.Detail = detail
 		}
 	}
-	return a, changed && (state == "Needs input" || state == "Finished")
+	if a.Detail != "" {
+		a.remember(now, a.Detail)
+	}
+	return a, changed && (state == "Needs input" || state == "Ready")
 }
 
 func (s server) save(id string, a attention) error {
@@ -156,6 +186,8 @@ func (s server) locked(fn func([]Pane) error) error {
 	return fn(rows)
 }
 
+func (p Pane) inboxReply() bool { return p.State == "Ready" && (!p.Seen || p.Kept) }
+
 func waiting(p Pane, now int64) bool { return p.State == "Needs input" && p.Until <= now }
 func counts(rows []Pane, now int64) string {
 	var input, finished int
@@ -163,7 +195,7 @@ func counts(rows []Pane, now int64) string {
 		if waiting(p, now) {
 			input++
 		}
-		if p.State == "Finished" && !p.Seen {
+		if p.inboxReply() {
 			finished++
 		}
 	}
@@ -173,21 +205,20 @@ func counts(rows []Pane, now int64) string {
 	} else if input > 0 {
 		parts = append(parts, fmt.Sprintf("%d need input", input))
 	}
-	if finished > 0 {
-		parts = append(parts, fmt.Sprintf("%d finished", finished))
+	if finished == 1 {
+		parts = append(parts, "1 reply")
+	} else if finished > 1 {
+		parts = append(parts, fmt.Sprintf("%d replies", finished))
 	}
 	return strings.Join(parts, " · ")
 }
 
-func nextWaiting(rows []Pane, current string, now int64) (Pane, bool) {
+func inboxRows(rows []Pane, now int64) []Pane {
 	var queue []Pane
 	for _, p := range rows {
-		if waiting(p, now) || p.State == "Finished" {
+		if waiting(p, now) || p.inboxReply() {
 			queue = append(queue, p)
 		}
-	}
-	if len(queue) == 0 {
-		return Pane{}, false
 	}
 	sort.SliceStable(queue, func(i, j int) bool {
 		if queue[i].State != queue[j].State {
@@ -195,6 +226,13 @@ func nextWaiting(rows []Pane, current string, now int64) (Pane, bool) {
 		}
 		return queue[i].Since < queue[j].Since
 	})
+	return queue
+}
+func nextWaiting(rows []Pane, current string, now int64) (Pane, bool) {
+	queue := inboxRows(rows, now)
+	if len(queue) == 0 {
+		return Pane{}, false
+	}
 	for i, p := range queue {
 		if p.ID == current {
 			return queue[(i+1)%len(queue)], true
@@ -226,7 +264,7 @@ func jumpWaiting(client string) error {
 		tm("display-message", "-c", client, "-d", "250", "MuxCrew  "+spinner(frame)+" Finding next agent")
 	})
 	if err == nil && !found {
-		_, err = tm("display-message", "-c", client, "MuxCrew: no pending input requests or finished agents")
+		_, err = tm("display-message", "-c", client, "MuxCrew: inbox is clear")
 	}
 	return err
 }
@@ -251,8 +289,15 @@ func visitVisible(s server) error {
 			return err
 		}
 		for _, p := range rows {
-			if p.State == "Finished" && !p.Seen && slices.Contains(visible, p.ID) {
-				p.Seen = true
+			focused := slices.Contains(visible, p.ID)
+			if focused != p.Focused {
+				if p.Focused && !focused {
+					p.Visited = p.LastHook
+				}
+				p.Focused = focused
+				if focused && p.State == "Ready" {
+					p.Seen = true
+				}
 				if err := s.save(p.ID, p.attention); err != nil {
 					return err
 				}
@@ -344,23 +389,24 @@ func (p Pane) context(now int64) string {
 		if p.Until > now {
 			parts = append(parts, fmt.Sprintf("snoozed %dm", 1+(p.Until-now-1)/int64(time.Minute)))
 		}
-		if p.Since > 0 {
-			parts = append(parts, "waiting "+age(p.Since, now))
-		}
+
 		if p.Detail != "" {
 			parts = append(parts, p.Detail)
 		} else if len(parts) == 0 {
 			parts = append(parts, "Awaiting your response")
 		}
+		if p.Since > 0 && age(p.Since, now) != "now" {
+			parts = append(parts, "waiting "+age(p.Since, now))
+		}
 		return strings.Join(parts, " · ")
-	case p.State == "Tracking":
+	case p.State == "Awaiting hook":
 		return "Awaiting an agent hook"
 	}
 	detail := p.Detail
 	if detail == "" {
 		switch p.State {
-		case "Finished":
-			detail = "Turn complete"
+		case "Ready":
+			detail = "Reply ready"
 		case "Working":
 			detail = "Processing turn"
 		case "Idle":
@@ -368,8 +414,8 @@ func (p Pane) context(now int64) string {
 		}
 	}
 	stamp := p.Since
-	if p.State == "Working" && p.LastHook > 0 {
-		stamp = p.LastHook
+	if p.State == "Working" && p.TurnStart > 0 {
+		return detail + " · turn started " + relativeTime(p.TurnStart, now)
 	}
 	if stamp > 0 {
 		elapsed := age(stamp, now)
@@ -378,8 +424,13 @@ func (p Pane) context(now int64) string {
 		}
 		detail += " · " + elapsed
 	}
-	if p.State == "Finished" && p.Seen {
-		detail += " · seen"
+	if p.Kept {
+		detail = "Kept · " + detail
+	} else if p.State == "Ready" && !p.Seen {
+		detail = "New reply · " + strings.TrimPrefix(detail, "Reply ready · ")
+	}
+	if p.Draft != "" {
+		detail = "Draft · " + detail
 	}
 	return detail
 }
@@ -387,7 +438,7 @@ func (p Pane) health(now int64) string {
 	if p.LastHook > 0 {
 		return "Last hook: " + age(p.LastHook, now)
 	}
-	if p.State != "Tracking" {
+	if p.State != "Awaiting hook" {
 		return "Hook received · time unavailable"
 	}
 	return "Pane detected · awaiting first hook"
