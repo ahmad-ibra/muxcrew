@@ -173,6 +173,26 @@ func TestLiveTmux(t *testing.T) {
 	if got := run("tmux", "show", "-gv", "status-right-length"); got != "70" {
 		t.Fatalf("status budget after upgrade = %s", got)
 	}
+	// A budget the plugin reserved for the old label grows to fit the bar once.
+	run("tmux", "set", "-g", "status-right", "before #("+shellQuote(tool)+" status)after")
+	run("tmux", "set", "-g", "@muxcrew-status-length", "70")
+	for range 2 {
+		run("sh", filepath.Join("..", "..", "muxcrew.tmux"))
+	}
+	if got := run("tmux", "show", "-gv", "status-right-length"); got != "76" {
+		t.Fatalf("plugin budget after upgrade = %s", got)
+	}
+	// A config reload resets the user's options and the plugin reserves the bar again.
+	for _, reload := range []struct{ length, want string }{{"50", "86"}, {"86", "86"}} {
+		run("tmux", "set", "-g", "status-right", "%H:%M")
+		run("tmux", "set", "-g", "status-right-length", reload.length)
+		for range 2 {
+			run("sh", filepath.Join("..", "..", "muxcrew.tmux"))
+		}
+		if got := run("tmux", "show", "-gv", "status-right-length"); got != reload.want {
+			t.Fatalf("status budget after reload at %s = %s", reload.length, got)
+		}
+	}
 	if keys := run("tmux", "list-keys", "-T", "prefix", "g"); !strings.Contains(keys, "display-popup") {
 		t.Fatal(keys)
 	}
