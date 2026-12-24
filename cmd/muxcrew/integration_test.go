@@ -331,8 +331,9 @@ func TestLiveTmux(t *testing.T) {
 		return strings.Contains(capture, "Pane preview") && !strings.Contains(capture, "(scrollback)")
 	})
 	run("tmux", "send-keys", "-t", picker, "r")
+	// The session exists before the popup client attaches; keys sent earlier reach the picker.
 	wait(func() bool {
-		return strings.Contains(run("tmux", "list-sessions", "-F", "#{session_name}"), interactionPrefix)
+		return strings.Contains(run("tmux", "capture-pane", "-p", "-t", picker), "F12  Back to picker")
 	})
 	run("tmux", "send-keys", "-t", picker, "C-b", "d")
 	wait(func() bool {
