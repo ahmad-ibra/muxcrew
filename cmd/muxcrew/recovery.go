@@ -168,7 +168,7 @@ func restoredAgents(data string) map[location]savedAgent {
 		var a savedAgent
 		if json.Unmarshal([]byte(raw), &a) == nil && validAgent(a) {
 			p, exists := rows[a.location]
-			if exists && a.Dir == p.Dir && a.Window == p.Window {
+			if exists && a.Dir == p.Dir {
 				rows[a.location] = a
 			}
 		}
@@ -211,7 +211,7 @@ func markRestored() error {
 	}
 	for _, p := range layout {
 		a, ok := saved[p.location]
-		if existing[p.id] || !ok || !validAgent(a) || p.window != a.Window || p.dir != a.Dir {
+		if existing[p.id] || !ok || !validAgent(a) || p.dir != a.Dir {
 			continue
 		}
 		raw, err := json.Marshal(a)

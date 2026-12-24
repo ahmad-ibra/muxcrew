@@ -166,7 +166,7 @@ func launchRestored(s server, r resumeRow) (bool, error) {
 	id := r.p.id
 	guard := fmt.Sprintf("#{&&:#{==:#{pane_pid},%d},#{&&:#{==:#{pane_current_command},%s},#{==:#{pane_in_mode},0}}}", r.p.pid, r.p.command)
 	out, err := s.run("if-shell", "-F", "-t", id, guard,
-		"respawn-pane -k -t "+id+" -c '#{pane_current_path}' -- "+quoted+" resume-here ; display-message -p launched",
+		"respawn-pane -k -t "+id+" -- "+quoted+" resume-here ; display-message -p launched",
 		"display-message -p occupied")
 	return out == "launched", err
 }

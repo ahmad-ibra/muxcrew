@@ -55,25 +55,30 @@ func TestResumeAfterRestore(t *testing.T) {
 	run("-f", "/dev/null", "new-session", "-d", "-s", "dev", "-n", "epic", "-c", dir, "/bin/sh")
 	defer tm("kill-server")
 	run("set", "-g", "@resurrect-dir", dir)
+	run("set", "-g", "default-shell", "/bin/sh")
+	other := filepath.Join(dir, "other")
+	if err = os.Mkdir(other, 0700); err != nil {
+		t.Fatal(err)
+	}
 	if err = beforeRestore(); err != nil {
 		t.Fatal(err)
 	}
-	run("new-window", "-d", "-n", "epic-new", "-c", dir, "/bin/sh")
+	run("new-window", "-d", "-n", "epic-new", "-c", dir)
 	run("kill-window", "-t", "dev:epic")
 	run("move-window", "-s", "dev:epic-new", "-t", "dev:0")
 	run("rename-window", "-t", "dev:0", "epic")
 	run("select-window", "-t", "dev:0")
 	first := run("display", "-p", "-t", "dev:epic", "#{pane_id}")
-	second := run("splitw", "-dP", "-F", "#{pane_id}", "-c", dir, "/bin/sh")
-	third := run("splitw", "-dP", "-t", second, "-F", "#{pane_id}", "-c", dir, "/bin/sh")
+	second := run("splitw", "-dP", "-F", "#{pane_id}", "-c", other)
+	third := run("splitw", "-dP", "-t", second, "-F", "#{pane_id}", "-c", dir)
 	fourth := run("new-window", "-dP", "-F", "#{pane_id}", "-n", "unrelated", "sleep", "60")
 	const id = "12345678-1234-1234-1234-123456789abc"
-	paneLine := func(n int, agent string) string {
-		return fmt.Sprintf("pane\tdev\t0\t1\t:*\t%d\ttitle\t:%s\t0\t%s\t:\n", n, dir, agent)
+	paneLine := func(n int, cwd, agent string) string {
+		return fmt.Sprintf("pane\tdev\t0\t1\t:*\t%d\ttitle\t:%s\t0\t%s\t:\n", n, cwd, agent)
 	}
-	a := savedAgent{location: location{"dev", "0", "0"}, Agent: "Codex", Window: "epic", Thread: id, Dir: dir, StoreDir: dir}
+	a := savedAgent{location: location{"dev", "0", "0"}, Agent: "Codex", Window: "codex", Thread: id, Dir: dir, StoreDir: dir}
 	b, _ := json.Marshal(a)
-	layout := "window\tdev\t0\t:epic\n" + paneLine(0, "codex") + paneLine(1, "claude") + paneLine(2, "codex") + "muxcrew\t" + string(b) + "\n"
+	layout := "window\tdev\t0\t:codex\n" + paneLine(0, dir, "codex") + paneLine(1, other, "claude") + paneLine(2, dir, "codex") + "muxcrew\t" + string(b) + "\n"
 	path := filepath.Join(dir, "last")
 	if err = os.WriteFile(path, []byte(layout), 0600); err != nil {
 		t.Fatal(err)
@@ -109,6 +114,7 @@ func TestResumeAfterRestore(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	a.Window = "epic"
 	if got := restoredAgents(string(backup))[a.location]; got != a {
 		t.Fatalf("subsequent save lost conversation: %+v", got)
 	}
@@ -117,8 +123,11 @@ func TestResumeAfterRestore(t *testing.T) {
 	if msg := launchSelected(plan); msg != "2 launched · 1 changed or busy" {
 		t.Fatal(msg)
 	}
-	for _, check := range []struct{ pane, want string }{{first, "codex\n" + dir + "\n" + dir + "\nresume\n" + id}, {second, "claude\n" + dir + "\n" + os.Getenv("CLAUDE_CONFIG_DIR") + "\n--resume"}} {
+	for _, check := range []struct{ pane, want string }{{first, "codex\n" + dir + "\n" + dir + "\nresume\n" + id}, {second, "claude\n" + other + "\n" + os.Getenv("CLAUDE_CONFIG_DIR") + "\n--resume"}} {
 		waitFor(func() bool { b, _ := os.ReadFile(filepath.Join(dir, check.pane)); return string(b) == check.want })
+	}
+	if got := run("display", "-p", "-t", second, "#{pane_current_path}"); got != other {
+		t.Fatalf("resumed pane left its directory: %s", got)
 	}
 	if got := launchSelected(plan); !strings.HasPrefix(got, "0 launched") {
 		t.Fatal(got)
