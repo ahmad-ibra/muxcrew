@@ -49,7 +49,6 @@ func resumePlan() ([]resumeRow, error) {
 		}
 	}
 	var rows []resumeRow
-	planned := map[conversation]bool{}
 	seen := map[string]bool{}
 	for _, p := range layout {
 		if seen[p.id] {
@@ -61,20 +60,15 @@ func resumePlan() ([]resumeRow, error) {
 		if v, active := byID[p.id]; active {
 			a = savedAgent{Agent: v.Agent, Thread: v.Thread}
 			status = resumeRunning
+			forgetSaved(p)
 		} else if !ok {
 			continue
 		} else if a.Thread != "" && running[conversation{a.Agent, a.StoreDir, a.Thread}] {
 			status = resumeRunning
 		} else if idleShell(p, tree) {
 			status = resumeReady
-			key := conversation{a.Agent, a.StoreDir, a.Thread}
-			switch {
-			case a.Thread == "":
+			if a.Thread == "" {
 				status = resumeChoose
-			case planned[key]:
-				status = "Duplicate"
-			default:
-				planned[key] = true
 			}
 		}
 		rows = append(rows, resumeRow{p, a, status})
@@ -91,8 +85,13 @@ func shellCommand(name string) bool {
 	}
 }
 func idleShell(p recoveryPane, tree map[int][]process) bool {
-	if !shellCommand(p.command) || len(tree[p.pid]) != 0 {
+	if !shellCommand(p.command) {
 		return false
+	}
+	for _, child := range tree[p.pid] {
+		if child.group == child.fg {
+			return false
+		}
 	}
 	for _, children := range tree {
 		for _, proc := range children {

@@ -51,6 +51,11 @@ func (p recoveryPane) saved() (savedAgent, bool) {
 	ok := json.Unmarshal([]byte(p.marker), &a) == nil && validAgent(a) && a.Dir == p.dir
 	return a, ok
 }
+func forgetSaved(p recoveryPane) {
+	if p.marker != "" {
+		_, _ = tm("set-option", "-pu", "-t", p.id, recoveryOption)
+	}
+}
 func validAgent(a savedAgent) bool {
 	return (a.Agent == "Codex" || a.Agent == "Claude") && (a.Thread == "" || threadUUID.MatchString(a.Thread))
 }
@@ -74,6 +79,7 @@ func checkpointAgents(path string) error {
 	for _, p := range layout {
 		a, marked := p.saved()
 		if live, ok := active[p.id]; ok {
+			forgetSaved(p)
 			a = savedAgent{Agent: live.Agent, Thread: live.Thread, StoreDir: live.StoreDir}
 			if !threadUUID.MatchString(a.Thread) {
 				a.Thread = titleThread(live.Agent, live.Title)
