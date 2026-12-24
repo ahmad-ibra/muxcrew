@@ -48,3 +48,28 @@ func TestResumeFooterFitsAvailableActions(t *testing.T) {
 		}
 	}
 }
+
+func TestShellStatusProtectsJobsOnThePaneTerminal(t *testing.T) {
+	// ps reports tpgid per controlling terminal: every process on the pane's
+	// terminal shares the shell's value, and job control gives each job its
+	// own process group.
+	shell := process{pid: 10, group: 10, fg: 10, name: "-zsh"}
+	for _, tc := range []struct {
+		name     string
+		command  string
+		shell    process
+		children []process
+		want     string
+	}{
+		{"prompt", "zsh", shell, nil, resumeReady},
+		{"background or stopped job", "zsh", shell, []process{{pid: 30, group: 30, fg: 10, name: "vim"}}, resumeJobs},
+		{"helper on its own terminal", "zsh", shell, []process{{pid: 40, group: 40, fg: 40, name: "zsh"}}, resumeReady},
+		{"helper without a terminal", "zsh", shell, []process{{pid: 50, group: 50, fg: 0, name: "gitstatusd"}}, resumeReady},
+		{"foreground command", "sleep", process{pid: 10, group: 10, fg: 60, name: "-zsh"}, []process{{pid: 60, group: 60, fg: 60, name: "sleep"}}, resumeBusy},
+	} {
+		tree := map[int][]process{1: {tc.shell}, 10: tc.children}
+		if got := shellStatus(recoveryPane{command: tc.command, pid: 10}, tree); got != tc.want {
+			t.Errorf("%s: got %q, want %q", tc.name, got, tc.want)
+		}
+	}
+}

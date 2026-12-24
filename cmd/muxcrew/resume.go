@@ -18,6 +18,8 @@ const (
 	resumeChoose  = "Choose conversation"
 	resumeRunning = "Already running"
 	resumeBusy    = "Occupied"
+	resumeJobs    = "Shell has jobs"
+	resumeRepeat  = "Duplicate"
 )
 
 type resumeRow struct {
@@ -49,6 +51,7 @@ func resumePlan() ([]resumeRow, error) {
 		}
 	}
 	var rows []resumeRow
+	planned := map[conversation]bool{}
 	seen := map[string]bool{}
 	for _, p := range layout {
 		if seen[p.id] {
@@ -65,10 +68,15 @@ func resumePlan() ([]resumeRow, error) {
 			continue
 		} else if a.Thread != "" && running[conversation{a.Agent, a.StoreDir, a.Thread}] {
 			status = resumeRunning
-		} else if idleShell(p, tree) {
-			status = resumeReady
-			if a.Thread == "" {
+		} else if status = shellStatus(p, tree); status == resumeReady {
+			key := conversation{a.Agent, a.StoreDir, a.Thread}
+			switch {
+			case a.Thread == "":
 				status = resumeChoose
+			case planned[key]:
+				status = resumeRepeat
+			default:
+				planned[key] = true
 			}
 		}
 		rows = append(rows, resumeRow{p, a, status})
@@ -84,23 +92,27 @@ func shellCommand(name string) bool {
 		return false
 	}
 }
-func idleShell(p recoveryPane, tree map[int][]process) bool {
+func shellStatus(p recoveryPane, tree map[int][]process) string {
 	if !shellCommand(p.command) {
-		return false
-	}
-	for _, child := range tree[p.pid] {
-		if child.group == child.fg {
-			return false
-		}
+		return resumeBusy
 	}
 	for _, children := range tree {
 		for _, proc := range children {
-			if proc.pid == p.pid {
-				return proc.group == proc.fg && shellCommand(strings.TrimPrefix(filepath.Base(proc.name), "-"))
+			if proc.pid != p.pid {
+				continue
 			}
+			if proc.group != proc.fg || !shellCommand(strings.TrimPrefix(filepath.Base(proc.name), "-")) {
+				return resumeBusy
+			}
+			for _, child := range tree[p.pid] {
+				if child.fg == proc.fg {
+					return resumeJobs
+				}
+			}
+			return resumeReady
 		}
 	}
-	return false
+	return resumeBusy
 }
 
 func ready(r resumeRow) bool { return r.status == resumeReady || r.status == resumeChoose }
