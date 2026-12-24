@@ -60,11 +60,11 @@ func (v *view) drawInbox() {
 			}
 			v.line(1, 3+i, w, line, tcell.StyleDefault)
 		}
-		v.actionBar(shortcut{}, shortcut{"Esc", "Back"}, false, shortcut{"j/k", "Scroll"})
+		v.actionBar(shortcut{}, shortcut{"Esc", "Back"}, true, shortcut{"j/k", "Scroll"})
 	case "draft":
 		v.line(1, 2, w, "Next task", pickerAccent.Bold(true))
 		v.drawText(1, 4, w, "", d.text, d.cursor, tcell.StyleDefault)
-		v.actionBar(shortcut{"Enter", "Save draft"}, shortcut{"Esc", "Cancel"}, false, shortcut{"Ctrl-u", "Clear"})
+		v.actionBar(shortcut{"Enter", "Save draft"}, shortcut{"Esc", "Cancel"}, true, shortcut{"Ctrl-u", "Clear"})
 	case "send":
 		v.line(1, 2, w, "Review task in "+d.target.Window+"?", pickerAccent.Bold(true))
 		lines := strings.Split(runewidth.Wrap(string(d.text), max(2, w-2)), "\n")
@@ -76,7 +76,7 @@ func (v *view) drawInbox() {
 			}
 			v.line(1, 4+i, w, line, tcell.StyleDefault)
 		}
-		v.actionBar(shortcut{"Enter", "Open composer"}, shortcut{"Esc", "Cancel"}, false, shortcut{"j/k", "Scroll"})
+		v.actionBar(shortcut{"Enter", "Open composer"}, shortcut{"Esc", "Cancel"}, true, shortcut{"j/k", "Scroll"})
 	}
 	v.line(1, h-2, w, v.message, footerText)
 	v.screen.Show()

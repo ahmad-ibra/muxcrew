@@ -17,7 +17,7 @@ class Muxcrew < Formula
     system "go", "build", *std_go_args, "./cmd/muxcrew"
     libexec.install "muxcrew.tmux"
     if OS.mac?
-      notifier = Formula["terminal-notifier"].opt_prefix
+      notifier = formula_opt_prefix("terminal-notifier")
       app = libexec/"MuxCrew.app"
       cp_r notifier/"terminal-notifier.app", app
       notice = notifier/"LICENSE.md"

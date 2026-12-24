@@ -312,7 +312,7 @@ func (v *view) drawResumeFooter(w, h int, canResume, scrollable bool) {
 	if scrollable {
 		scroll = []shortcut{{"j/k", "Scroll"}}
 	}
-	v.actionBar(primary, shortcut{"Esc", "Back"}, false, scroll...)
+	v.actionBar(primary, shortcut{"Esc", "Back"}, true, scroll...)
 
 }
 

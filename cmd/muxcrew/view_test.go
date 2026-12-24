@@ -190,3 +190,30 @@ func TestInteractKeepsTmuxFailureInPicker(t *testing.T) {
 		})
 	}
 }
+
+func TestShortcutGuideIncludesActionsWithoutAnAgent(t *testing.T) {
+	s := tcell.NewSimulationScreen("UTF-8")
+	if err := s.Init(); err != nil {
+		t.Fatal(err)
+	}
+	defer s.Fini()
+	s.SetSize(80, 16)
+	v := view{screen: s, nextKey: "n"}
+	var guide strings.Builder
+	for _, offset := range []int{0, 10, 20, 30, 40} {
+		v.keysOffset = offset
+		v.drawKeys()
+		for y := 2; y < 14; y++ {
+			for x := 0; x < 80; x++ {
+				r, _, _, _ := s.GetContent(x, y)
+				guide.WriteRune(r)
+			}
+			guide.WriteByte('\n')
+		}
+	}
+	for _, label := range []string{"Prefix n", "Keep or release", "Snooze", "Review draft", "Activity since last visit", "Review saved agents", "F12", "while typing"} {
+		if !strings.Contains(guide.String(), label) {
+			t.Errorf("missing shortcut %q", label)
+		}
+	}
+}

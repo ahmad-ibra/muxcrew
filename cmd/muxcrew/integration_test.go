@@ -507,15 +507,20 @@ func TestLiveTmux(t *testing.T) {
 	externalEvent("codex", id, `{"hook_event_name":"UserPromptSubmit"}`)
 	run("tmux", "send-keys", "-t", testPicker, "d")
 	wait(func() bool { return strings.Contains(capture(), "Save draft") })
-	const draft = "Check PR #15; keep $HOME literal"
+	const draft = "Check PR #15; keep $HOME literal?"
 	run("tmux", "send-keys", "-t", testPicker, "-l", "--", draft)
+	// F1 opens the reference even inside an editor. A question mark stays in the draft.
+	run("tmux", "send-keys", "-t", testPicker, "F1")
+	wait(func() bool { return strings.Contains(capture(), "All shortcuts") })
+	run("tmux", "send-keys", "-t", testPicker, "Escape")
+	wait(func() bool { return strings.Contains(capture(), draft) && strings.Contains(capture(), "Save draft") })
 	run("tmux", "send-keys", "-t", testPicker, "Enter", "D")
 	wait(func() bool { return strings.Contains(capture(), "Send a saved draft") })
 	if exists(filepath.Join(dir, id)) {
 		t.Fatal("sent a draft to a working agent")
 	}
 	externalEvent("codex", id, `{"hook_event_name":"Stop"}`)
-	wait(func() bool { return strings.Contains(capture(), "Send draft") })
+	wait(func() bool { return strings.Contains(capture(), "Review draft") })
 	run("tmux", "send-keys", "-t", testPicker, "D")
 	wait(func() bool { return strings.Contains(capture(), "Review task in") })
 	run("tmux", "send-keys", "-t", testPicker, "Escape")

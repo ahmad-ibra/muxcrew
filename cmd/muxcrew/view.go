@@ -26,6 +26,7 @@ type view struct {
 	previewUp, previewLeft   int
 	message, client, session string
 	snoozeTarget             *Pane
+	nextKey                  string
 	onlyInbox                bool
 	showKeys                 bool
 	keysOffset               int
@@ -84,12 +85,12 @@ func (v *view) selectPane(id string) bool {
 }
 
 func (v *view) draw() {
-	if v.inbox != nil {
-		v.drawInbox()
-		return
-	}
 	if v.showKeys {
 		v.drawKeys()
+		return
+	}
+	if v.inbox != nil {
+		v.drawInbox()
 		return
 	}
 	if v.resume != nil {
@@ -231,6 +232,7 @@ func dashboard(client string) error {
 			}
 		}
 		v.client = client
+		v.nextKey, _ = tm("show-options", "-gqv", "@muxcrew-next-key")
 	})
 	v.refresh()
 	v.selectPane(activePane)
@@ -298,20 +300,27 @@ func dashboard(client string) error {
 				v.draw()
 				continue
 			}
-			if v.inbox != nil {
-				v.inboxKey(e)
-				v.draw()
-				continue
-			}
 			if v.showKeys {
 				switch {
 				case e.Rune() == 'j' || e.Key() == tcell.KeyDown:
 					v.keysOffset++
 				case e.Rune() == 'k' || e.Key() == tcell.KeyUp:
 					v.keysOffset = max(0, v.keysOffset-1)
-				case e.Rune() == '?' || e.Rune() == 'q' || e.Key() == tcell.KeyEscape || e.Key() == tcell.KeyCtrlC:
+				case e.Key() == tcell.KeyF1 || e.Rune() == '?' || e.Rune() == 'q' || e.Key() == tcell.KeyEscape || e.Key() == tcell.KeyCtrlC:
 					v.showKeys = false
 				}
+				v.draw()
+				continue
+			}
+			editing := v.rename != nil || v.inbox != nil && v.inbox.mode == "draft"
+			if e.Key() == tcell.KeyF1 || e.Rune() == '?' && !editing {
+				v.showKeys = true
+				v.keysOffset = 0
+				v.draw()
+				continue
+			}
+			if v.inbox != nil {
+				v.inboxKey(e)
 				v.draw()
 				continue
 			}
@@ -426,9 +435,6 @@ func dashboard(client string) error {
 							v.message = "Send a saved draft when the agent is ready or idle"
 						}
 					}
-				case r == '?':
-					v.showKeys = true
-					v.keysOffset = 0
 				case r == 'S':
 					v.openResume()
 				case r == 'R' && v.selected < len(v.rows):

@@ -24,11 +24,13 @@ Run `tmux source-file ~/.tmux.conf`. Start or resume `codex` or `claude` inside 
 
 ## Keys
 
+The footer shows the most relevant actions for the selected agent. Press **?** for the [full shortcut guide](docs/shortcuts.png).
+
 | Key | Action |
 | --- | --- |
 | Prefix + g | Open on the current agent, or the first agent from a shell pane. |
 | Prefix + a | Visit pending input requests, then new or kept replies. Oldest first in each group. |
-| ? | Show all shortcuts for the current view. Esc returns. |
+| ? | Show the complete shortcut guide. F1 also works while editing. Esc returns. |
 | j / k or ↓ / ↑ | Select the next or previous agent. |
 | h / l or ← / → | Pan the preview. |
 | Tab | Toggle scrollback. Use hjkl or arrows to scroll. |
@@ -67,7 +69,7 @@ The tmux status bar counts pending requests and replies. A reply arriving while 
 | Needs input | Waiting for an answer or approval. |
 | Ready | The last turn ended. You can assign the next task. |
 
-Both macOS and Linux show alerts in tmux. With Homebrew on macOS, desktop alerts come from **MuxCrew**. After the first one, open **System Settings → Notifications → MuxCrew**, enable Desktop and Notification Center and choose **Persistent** to keep banners until dismissed. This preference applies only to MuxCrew. Click an agent alert to jump to its pane. Requests use the default sound and completed turns use Pop. Closing a Mac banner leaves the tmux inbox alone.
+Both macOS and Linux show alerts in tmux. With Homebrew on macOS, desktop alerts come from **MuxCrew**. Run `muxcrew notifications test` to request permission and send a test banner. Then open **System Settings → Notifications → MuxCrew**, enable Desktop and Notification Center and choose **Persistent** to keep banners until dismissed. This preference applies only to MuxCrew. Click an agent alert to jump to its pane. Requests use the default sound and completed turns use Pop. Closing a Mac banner leaves the tmux inbox alone.
 
 ## Upgrade or remove
 

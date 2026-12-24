@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"github.com/gdamore/tcell/v2"
 	"github.com/mattn/go-runewidth"
 )
@@ -42,21 +43,27 @@ func (v *view) actionBar(primary, exit shortcut, withKeys bool, secondary ...sho
 		draw(right, exit, key)
 	}
 	x := 1
+	if withKeys {
+		help := shortcut{"?", "All keys"}
+		if v.rename != nil || v.inbox != nil && v.inbox.mode == "draft" {
+			help.key = "F1"
+		}
+		if right-help.width()-2 < x+primary.width()+1 {
+			help.label = ""
+		}
+		at := right - help.width() - 2
+		if at >= x+len(primary.key)+3 {
+			draw(at, help, key)
+			right = at - 1
+		}
+	}
 	if primary.key != "" {
-		if x+primary.width()+1 > right {
+		if x+primary.width() > right {
 			primary.label = ""
 		}
 		if x+primary.width() <= right {
 			draw(x, primary, highlight)
 			x += primary.width() + 2
-		}
-	}
-	if withKeys {
-		help := shortcut{"?", "Keys"}
-		at := right - help.width() - 2
-		if at >= x {
-			draw(at, help, key)
-			right = at - 1
 		}
 	}
 	secondaryKey := bar.Foreground(tcell.NewHexColor(0xb5d7de)).Bold(true)
@@ -68,41 +75,38 @@ func (v *view) actionBar(primary, exit shortcut, withKeys bool, secondary ...sho
 	}
 }
 
-// Keep direct actions visible and put the complete reference behind "?". The
-// same shortcut definitions drive both, so key names stay consistent.
+// Reserve the footer for navigation and the selected agent's most likely next action.
 func (v *view) pickerActions() (shortcut, []shortcut) {
+	inbox := shortcut{"i", "Inbox"}
+	if v.onlyInbox {
+		inbox.label = "All agents"
+	}
 	if v.selected >= len(v.rows) {
-		return shortcut{"S", "Resume agents"}, []shortcut{{"i", "Toggle inbox"}}
+		return shortcut{"S", "Resume agents"}, []shortcut{inbox}
 	}
-	primary := shortcut{"Enter", "Jump"}
-	actions := []shortcut{{"j/k", "Select"}, {"S", "Resume"}, {"r", "Interact"}, {"R", "Rename"}, {"Tab", "Scrollback"}, {"h/l", "Pan"}, {"0–9", "Jump to window"}}
 	if v.previewLines != nil {
-		primary = shortcut{"Tab", "Live view"}
-		actions = []shortcut{{"hjkl", "Scroll"}, {"Enter", "Jump"}, {"r", "Interact"}, {"R", "Rename"}, {"S", "Resume"}, {"0–9", "Jump to window"}}
-	}
-	if v.rows[v.selected].State == "Needs input" {
-		actions = append([]shortcut{{"s", "Snooze"}}, actions...)
+		return shortcut{"Tab", "Live view"}, []shortcut{{"hjkl", "Scroll"}, {"Enter", "Jump"}}
 	}
 	p := v.rows[v.selected]
-	if p.State == "Ready" {
-		label := "Keep for later"
-		if p.Kept {
-			label = "Remove from inbox"
-		}
-		actions = append([]shortcut{{"K", label}, {"x", "Dismiss reply"}}, actions...)
+	action := shortcut{"d", "Draft task"}
+	switch {
+	case p.State == "Needs input":
+		action = shortcut{"s", "Snooze"}
+	case p.Draft != "" && (p.State == "Ready" || p.State == "Idle"):
+		action = shortcut{"D", "Review draft"}
+	case p.State == "Ready" && p.Kept:
+		action = shortcut{"x", "Dismiss"}
+	case p.State == "Ready":
+		action = shortcut{"K", "Keep reply"}
 	}
-	if p.Draft != "" && (p.State == "Ready" || p.State == "Idle") {
-		actions = append([]shortcut{{"D", "Send draft"}}, actions...)
-	}
-	actions = append(actions, shortcut{"i", "Toggle inbox"}, shortcut{"H", "Since last visit"}, shortcut{"d", "Edit next task"})
-	return primary, actions
+	return shortcut{"Enter", "Jump"}, []shortcut{action, inbox, {"j/k", "Select"}}
 }
 
 func (v *view) pickerFooter(now int64) {
 	w, h := v.screen.Size()
 	if v.snoozeTarget != nil {
 		v.line(1, h-2, w, "Snooze "+v.snoozeTarget.Window, footerText)
-		v.actionBar(shortcut{"1", "10 min"}, shortcut{"Esc", "Cancel"}, false, shortcut{"2", "30 min"})
+		v.actionBar(shortcut{"1", "10 min"}, shortcut{"Esc", "Cancel"}, true, shortcut{"2", "30 min"})
 		return
 	}
 	if v.message != "" {
@@ -116,28 +120,56 @@ func (v *view) pickerFooter(now int64) {
 		v.line(1, h-2, w, detail, footerText)
 	}
 	primary, actions := v.pickerActions()
-	// Keep the footer quiet even on an ultrawide display.
-	visible := actions[:min(3, len(actions))]
-
-	v.actionBar(primary, shortcut{"q", "Close"}, len(actions) > 0, visible...)
+	v.actionBar(primary, shortcut{"q", "Close"}, true, actions...)
 }
 
 func (v *view) drawKeys() {
 	s := v.screen
 	w, h := s.Size()
 	s.Clear()
-	v.line(1, 0, w, "Picker shortcuts", pickerAccent.Bold(true))
-	primary, actions := v.pickerActions()
-	rows := append([]shortcut{primary}, actions...)
-	rows = append(rows, shortcut{"q / Esc", "Close picker"})
+	next := v.nextKey
+	if next == "" {
+		next = "a"
+	}
+	rows := []shortcut{
+		{"", "tmux shortcuts"},
+		{"Prefix g", "Open MuxCrew"}, {"Prefix " + next, "Next agent in inbox"},
+		{"", "Navigate"},
+		{"Enter", "Jump to the selected agent"}, {"j/k or ↑↓", "Select agent"}, {"0–9", "Jump by window number"},
+		{"r / F12", "Interact / return from agent"}, {"q / Esc", "Close picker or return"},
+		{"", "Inbox"},
+		{"i", "Inbox / all agents"}, {"K", "Keep or release a ready reply"}, {"x", "Dismiss a ready reply"},
+		{"s → 1/2", "Snooze a request for 10 / 30 minutes"},
+		{"", "Tasks and activity"},
+		{"d", "Edit next task · Enter saves"}, {"D", "Review draft when ready or idle"},
+		{"Enter", "Open reviewed draft in composer"}, {"F12", "Return after editing or sending in agent"},
+		{"H", "Activity since last visit"}, {"j/k or ↑↓", "Scroll activity or draft review"},
+		{"", "Panes and sessions"},
+		{"Tab", "Scrollback / live preview"}, {"hjkl / arrows", "Scroll in scrollback"}, {"h/l or ←→", "Pan live preview"},
+		{"R", "Rename window and conversation"}, {"S", "Review saved agents · Enter resumes"},
+		{"", "Editing and help"},
+		{"←→ / Home/End", "Move cursor in draft or name"}, {"Ctrl-a/e", "Start / end of line"},
+		{"⌫ / Delete", "Erase previous / next character"}, {"Ctrl-u", "Clear text"}, {"Esc", "Cancel editor"},
+		{"? / F1", "All keys · use F1 while typing"},
+	}
 	visible := max(1, h-4)
 	v.keysOffset = min(v.keysOffset, max(0, len(rows)-visible))
+	v.line(1, 0, w, "All shortcuts", pickerAccent.Bold(true))
+	rangeLabel := fmt.Sprintf("%d–%d / %d", v.keysOffset+1, min(len(rows), v.keysOffset+visible), len(rows))
+	if w > 32 {
+		v.line(w-runewidth.StringWidth(rangeLabel)-1, 0, w, rangeLabel, footerText)
+	}
+	keyEnd := min(16, max(7, w/3))
 	for i, row := range rows[v.keysOffset:] {
 		if i >= visible {
 			break
 		}
-		v.line(2, i+2, 10, row.key, pickerAccent.Bold(true))
-		v.line(12, i+2, w, row.label, tcell.StyleDefault)
+		if row.key == "" {
+			v.line(1, i+2, w, row.label, pickerAccent.Bold(true))
+			continue
+		}
+		v.line(2, i+2, keyEnd, row.key, tcell.StyleDefault.Bold(true))
+		v.line(keyEnd+1, i+2, w, row.label, footerText)
 	}
 	var hints []shortcut
 	if len(rows) > visible {

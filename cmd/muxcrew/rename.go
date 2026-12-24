@@ -87,7 +87,7 @@ func (v *view) drawRename(w, h int, style tcell.Style) {
 	if v.message != "" {
 		v.line(1, h-3, w, v.message, tcell.StyleDefault.Foreground(tcell.NewHexColor(0xffcb75)))
 	}
-	v.actionBar(shortcut{"Enter", "Save name"}, shortcut{"Esc", "Cancel"}, false, shortcut{"Ctrl-u", "Clear"})
+	v.actionBar(shortcut{"Enter", "Save name"}, shortcut{"Esc", "Cancel"}, true, shortcut{"Ctrl-u", "Clear"})
 }
 
 func (v *view) drawText(x, y, w int, label string, text []rune, cursor int, style tcell.Style) {
