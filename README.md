@@ -35,12 +35,15 @@ Run `tmux source-file ~/.tmux.conf`. Start or resume `codex` or `claude` inside 
 | 0–9 | Jump by tmux window number. |
 | r / F12 | Interact with the agent / return to the picker. |
 | R | Rename the window and the selected agent conversation. Ctrl-u clears, Esc cancels editing, Enter saves. |
+| S, then Enter | Resume saved agents in their restored panes. Esc cancels. |
 | s, then 1 or 2 | Snooze an input request for 10 or 30 minutes. |
 | q or Esc | Close the picker. |
 
 The picker shows a spinner during a rename or any slow operation. Prefix + a shows one in the tmux status line while it finds the next agent.
 
 Resume a renamed conversation with `codex resume "name"` or `claude --resume "name"` from its project directory. If the picker reports that only the window was renamed, let the agent emit a hook and retry **R**.
+
+With tmux-resurrect, save the layout as usual. tmux-continuum autosaves also include agent details. After restoring the layout, press **prefix + g**, then **Shift-S**. Review the panes and press **Enter**. MuxCrew opens each saved conversation in its original directory and skips running agents and busy panes. Older snapshots without a conversation ID open the agent’s own resume picker.
 
 Details shows the latest tool or input request during a turn. After completion, it shows a short excerpt from the final reply when available.
 

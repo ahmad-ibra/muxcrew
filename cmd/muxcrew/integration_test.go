@@ -17,7 +17,21 @@ import (
 )
 
 func TestMain(m *testing.M) {
+	if len(os.Args) > 1 && os.Args[1] == "resume-here" {
+		if resumeHere() != nil {
+			os.Exit(1)
+		}
+		return
+	}
 	if a := filepath.Base(os.Args[0]); a == "codex" || a == "claude" {
+		if output := os.Getenv("MUXCREW_TEST_RESUMES"); output != "" && len(os.Args) > 1 {
+			dir, _ := os.Getwd()
+			profile := os.Getenv("CODEX_HOME")
+			if a == "claude" {
+				profile = os.Getenv("CLAUDE_CONFIG_DIR")
+			}
+			_ = os.WriteFile(filepath.Join(output, os.Getenv("TMUX_PANE")), []byte(strings.Join(append([]string{a, dir, profile}, os.Args[1:]...), "\n")), 0600)
+		}
 		if a == "codex" {
 			if len(os.Args) > 1 && os.Args[1] == "app-server" {
 				for !exists(os.Getenv("MUXCREW_TEST_RENAME_READY")) {

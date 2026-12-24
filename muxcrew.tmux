@@ -37,3 +37,20 @@ esac
 for hook in client-attached client-session-changed session-window-changed window-pane-changed; do
     tmux set-hook -g "${hook}[47932]" "run-shell -b \"'$quoted' visit\""
 done
+
+# Resurrect appends the snapshot path to the save hook. Forward its arguments
+# to any existing hook as well as MuxCrew, including when paths contain spaces.
+install_recovery_hook() {
+    option="@resurrect-hook-$1"
+    previous=$(tmux show-options -gqv "$option")
+    case "$previous" in *'muxcrew_recovery_hook') return ;; esac
+    tmux set-option -g "@muxcrew-original-$1" "$previous"
+    tmux set-option -g "$option" "muxcrew_recovery_hook() {
+        ( ${previous:-:} \"\$@\" )
+        '$quoted' $2 \"\$@\"
+    }
+    muxcrew_recovery_hook"
+}
+install_recovery_hook post-save-layout checkpoint
+install_recovery_hook pre-restore-all before-restore
+install_recovery_hook pre-restore-pane-processes restored

@@ -26,6 +26,7 @@ type view struct {
 	previewUp, previewLeft   int
 	message, client, session string
 	snoozeTarget             *Pane
+	resume                   *resumeDialog
 	rename                   *renameEditor
 }
 
@@ -76,6 +77,10 @@ func (v *view) selectPane(id string) bool {
 }
 
 func (v *view) draw() {
+	if v.resume != nil {
+		v.drawResume()
+		return
+	}
 	lines := v.previewLines
 	if lines == nil && v.selected < len(v.rows) {
 		if v.rename == nil || v.rename.result == nil {
@@ -175,7 +180,7 @@ func (v *view) draw() {
 		message = v.rows[v.selected].context(now)
 	}
 	v.line(1, h-2, w, message, plain.Foreground(tcell.ColorYellow))
-	hints := []string{"j/k select", "h/l pan", "Tab scrollback", "Enter jump", "r interact", "R rename", "0–9 window", "q close"}
+	hints := []string{"j/k select", "S resume", "h/l pan", "Tab scrollback", "Enter jump", "r interact", "R rename", "0–9 window", "q close"}
 
 	if v.previewLines != nil {
 		hints = []string{"h/j/k/l scroll", "Tab back", "Enter jump", "r interact", "R rename", "q close"}
@@ -261,10 +266,18 @@ func dashboard(client string) error {
 		}
 		switch e := event.(type) {
 		case *tcell.EventInterrupt:
+			if v.resume != nil {
+				continue
+			}
 			v.refresh()
 		case *tcell.EventResize:
 			screen.Sync()
 		case *tcell.EventKey:
+			if v.resume != nil {
+				v.resumeKey(e)
+				v.draw()
+				continue
+			}
 			if v.rename != nil {
 				v.editName(e)
 				if v.rename != nil && v.rename.result != nil {
@@ -348,6 +361,8 @@ func dashboard(client string) error {
 				}
 			case tcell.KeyRune:
 				switch r := e.Rune(); {
+				case r == 'S':
+					v.openResume()
 				case r == 'R' && v.selected < len(v.rows):
 					p := v.rows[v.selected]
 					name := []rune(p.Window)
