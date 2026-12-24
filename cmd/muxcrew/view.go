@@ -26,6 +26,8 @@ type view struct {
 	previewUp, previewLeft   int
 	message, client, session string
 	snoozeTarget             *Pane
+	showKeys                 bool
+	keysOffset               int
 	resume                   *resumeDialog
 	rename                   *renameEditor
 }
@@ -77,6 +79,10 @@ func (v *view) selectPane(id string) bool {
 }
 
 func (v *view) draw() {
+	if v.showKeys {
+		v.drawKeys()
+		return
+	}
 	if v.resume != nil {
 		v.drawResume()
 		return
@@ -172,27 +178,7 @@ func (v *view) draw() {
 		s.Show()
 		return
 	}
-	message := v.message
-	if v.snoozeTarget != nil {
-		message = "Snooze " + v.snoozeTarget.Window + "  ·  1: 10 min  2: 30 min  Esc: cancel"
-	}
-	if message == "" && v.selected < len(v.rows) {
-		message = v.rows[v.selected].context(now)
-	}
-	v.line(1, h-2, w, message, plain.Foreground(tcell.ColorYellow))
-	hints := []string{"j/k select", "S resume", "h/l pan", "Tab scrollback", "Enter jump", "r interact", "R rename", "0–9 window", "q close"}
-
-	if v.previewLines != nil {
-		hints = []string{"h/j/k/l scroll", "Tab back", "Enter jump", "r interact", "R rename", "q close"}
-	}
-	if v.selected < len(v.rows) && v.rows[v.selected].State == "Needs input" {
-		hints = append([]string{"s snooze"}, hints...)
-	}
-	// Narrow popups drop hints from the right but always keep the exit.
-	for len(hints) > 1 && runewidth.StringWidth(strings.Join(hints, "  ")) > w-1 {
-		hints = append(hints[:len(hints)-2], hints[len(hints)-1])
-	}
-	v.line(1, h-1, w, strings.Join(hints, "  "), accent)
+	v.pickerFooter(now)
 	s.Show()
 }
 
@@ -266,13 +252,25 @@ func dashboard(client string) error {
 		}
 		switch e := event.(type) {
 		case *tcell.EventInterrupt:
-			if v.resume != nil {
+			if v.resume != nil || v.showKeys {
 				continue
 			}
 			v.refresh()
 		case *tcell.EventResize:
 			screen.Sync()
 		case *tcell.EventKey:
+			if v.showKeys {
+				switch {
+				case e.Rune() == 'j' || e.Key() == tcell.KeyDown:
+					v.keysOffset++
+				case e.Rune() == 'k' || e.Key() == tcell.KeyUp:
+					v.keysOffset = max(0, v.keysOffset-1)
+				case e.Rune() == '?' || e.Rune() == 'q' || e.Key() == tcell.KeyEscape || e.Key() == tcell.KeyCtrlC:
+					v.showKeys = false
+				}
+				v.draw()
+				continue
+			}
 			if v.resume != nil {
 				v.resumeKey(e)
 				v.draw()
@@ -361,6 +359,9 @@ func dashboard(client string) error {
 				}
 			case tcell.KeyRune:
 				switch r := e.Rune(); {
+				case r == '?':
+					v.showKeys = true
+					v.keysOffset = 0
 				case r == 'S':
 					v.openResume()
 				case r == 'R' && v.selected < len(v.rows):
@@ -431,7 +432,7 @@ func prepareInteraction(p Pane) (socket, id string, err error) {
 	if _, err = tm("bind-key", "-n", "F12", "if-shell", "-F", "#{m:"+interactionPrefix+"*,#{session_name}}", "detach-client", "send-keys F12", ";",
 		"set-option", "-t", id, "status", "on", ";",
 		"set-option", "-t", id, "status-style", "fg=#dbe1ec,bg=#263142", ";",
-		"set-option", "-t", id, "status-format[0]", "#[bold,fg=#76d6d2] F12  Back to picker   #[default]MuxCrew · Interactive · #{window_name}"); err != nil {
+		"set-option", "-t", id, "status-format[0]", "#[bg=#76d6d2,fg=#18282d,bold] F12 #[default] Back to picker   #[align=right,fg=#9ca9ba]Interactive · #{window_name} "); err != nil {
 		return socket, id, err
 	}
 	return socket, id, nil

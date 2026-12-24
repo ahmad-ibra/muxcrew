@@ -28,6 +28,7 @@ Run `tmux source-file ~/.tmux.conf`. Start or resume `codex` or `claude` inside 
 | --- | --- |
 | Prefix + g | Open on the current agent, or the first agent from a shell pane. |
 | Prefix + a | Cycle through pending input requests, then finished agents. Oldest first in each group. |
+| ? | Show all shortcuts for the current view. Esc returns. |
 | j / k or ↓ / ↑ | Select the next or previous agent. |
 | h / l or ← / → | Pan the preview. |
 | Tab | Toggle scrollback. Use hjkl or arrows to scroll. |

@@ -256,9 +256,10 @@ func (v *view) drawResume() {
 		}
 	}
 	v.line(1, 2, w, fmt.Sprintf("%d ready to resume · %d already running", n, running), tcell.StyleDefault.Bold(true))
-	d.scroll = min(d.scroll, max(0, len(d.rows)-max(1, h-7)))
+	visible := max(0, h-6) // Four header rows and two footer rows.
+	d.scroll = min(d.scroll, max(0, len(d.rows)-max(1, visible)))
 	for i, r := range d.rows[d.scroll:] {
-		if i+4 >= h-2 {
+		if i >= visible {
 			break
 		}
 		style := tcell.StyleDefault
@@ -270,10 +271,38 @@ func (v *view) drawResume() {
 	if len(d.rows) == 0 {
 		v.line(1, 4, w, "No saved agent panes. Restore your tmux layout first.", tcell.StyleDefault)
 	}
-	v.line(1, h-2, w, "Enter replaces the listed idle shells. Save any unsubmitted shell input first.", tcell.StyleDefault)
-	v.line(1, h-1, w, "Enter resume   j/k scroll   Esc back", pickerAccent)
+	v.drawResumeFooter(w, h, n > 0, len(d.rows) > visible)
 	s.HideCursor()
 	s.Show()
+}
+
+func (v *view) drawResumeFooter(w, h int, canResume, scrollable bool) {
+	if canResume && h >= 2 {
+		note := "Resuming clears unsubmitted input in idle shells."
+		if w-2 < len(note) {
+			note = "Unsaved shell input is cleared."
+		}
+		if w-2 < len(note) {
+			note = "Clears typed input."
+		}
+		if w-2 >= len(note) {
+			v.line(1, h-2, w, note, footerText)
+		}
+	}
+	primary := shortcut{}
+	if canResume {
+		label := "Resume agents"
+		if w < 34 {
+			label = "Resume"
+		}
+		primary = shortcut{"Enter", label}
+	}
+	var scroll []shortcut
+	if scrollable {
+		scroll = []shortcut{{"j/k", "Scroll"}}
+	}
+	v.actionBar(primary, shortcut{"Esc", "Back"}, false, scroll...)
+
 }
 
 func (v *view) resumeKey(e *tcell.EventKey) {

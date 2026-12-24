@@ -59,8 +59,8 @@ func TestHelpKeepsExitHintOnNarrowPopups(t *testing.T) {
 				r, _, _, _ := screen.GetContent(x, 23)
 				help.WriteRune(r)
 			}
-			if !strings.HasSuffix(strings.TrimSpace(help.String()), "q close") {
-				t.Fatalf("width %d (scrollback %v) help %q does not end with the exit hint", width, snapshot != nil, help.String())
+			if !strings.HasSuffix(strings.Join(strings.Fields(help.String()), " "), "q Close") {
+				t.Fatalf("width %d (scrollback %v) help %q does not end with the Close action", width, snapshot != nil, help.String())
 			}
 		}
 	}
