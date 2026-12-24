@@ -55,7 +55,7 @@ With tmux-resurrect, save the layout as usual. tmux-continuum autosaves also inc
 
 Details shows the command, file, or question behind a hook. After a turn it favors a follow-up question, a PR link, or an observed tool result. **H** shows up to 16 recent events. History and drafts stay in the live tmux pane and belong to its current agent.
 
-The tmux status bar counts pending requests and replies. A reply arriving while you’re away stays unread, even in the active pane. Visiting the pane or pressing **x** clears the reply from the inbox. **K** keeps it there through visits until you dismiss it or start the next turn. Input requests stay until answered or snoozed. Set `@muxcrew-next-key` before loading the plugin to change the jump key.
+The [tmux status bar](docs/status-bar.png) shows **Inbox 3 (1 input) · 2 working** when one agent needs an answer, two replies are waiting, and two agents are running. Press **prefix + a** for the next inbox item. An empty inbox shows **Inbox 0** while agents are present. The segment disappears when there are no agents. A reply arriving while you’re away stays unread, even in the active pane. Visiting the pane or pressing **x** clears the reply from the inbox. **K** keeps it there through visits until you dismiss it or start the next turn. Input requests stay until answered or snoozed. Set `@muxcrew-next-key` before loading the plugin to change the jump key.
 
 ## Agent states and alerts
 

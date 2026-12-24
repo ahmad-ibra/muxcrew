@@ -28,6 +28,6 @@ done
 tmux set -gu @muxcrew-before-restore
 ```
 
-Inspect `tmux show -gv status-right` and remove the MuxCrew `#(... status)` segment. Restore the previous `status-right-length` if the plugin added 30 columns. Remove its bookkeeping option with `tmux set -gu @muxcrew-status-length`. Keep your other status segments and bindings.
+Inspect `tmux show -gv status-right` and remove the MuxCrew `#(... status --bar)` segment (older installations use `#(... status)`). Restore the previous `status-right-length` if the plugin added 30 columns. Remove its bookkeeping option with `tmux set -gu @muxcrew-status-length`. Keep your other status segments and bindings.
 
 For Homebrew, run `brew uninstall muxcrew` and optionally `brew untap ahmad-ibra/muxcrew`. For a source install, remove the plugin checkout when you are finished with it.

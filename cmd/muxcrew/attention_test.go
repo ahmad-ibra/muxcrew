@@ -54,7 +54,7 @@ func TestAttentionQueue(t *testing.T) {
 		{ID: "%5", attention: attention{State: "Ready", Since: 1}},
 		{ID: "%6", attention: attention{State: "Working"}},
 	}
-	if got := counts(rows, 50); got != "2 need input · 1 reply" {
+	if got := countAgents(rows, 50).inboxLabel(); got != "2 need input · 1 reply" {
 		t.Fatal(got)
 	}
 	for current, want := range map[string]string{"%6": "%1", "%1": "%2", "%2": "%5", "%5": "%1", "%4": "%1"} {
@@ -66,6 +66,31 @@ func TestAttentionQueue(t *testing.T) {
 		t.Fatal(p)
 	}
 }
+func TestStatusBar(t *testing.T) {
+	cases := []struct {
+		name string
+		rows []attention
+		want string
+	}{
+		{"no agents", nil, ""},
+		{"quiet agents", []attention{{State: "Awaiting hook"}, {State: "Idle"}, {State: "Ready", Seen: true}}, "Inbox 0 · 0 working"},
+		{"work in progress", []attention{{State: "Working"}, {State: "Working"}}, "Inbox 0 · 2 working"},
+		{"replies only", []attention{{State: "Ready"}, {State: "Ready", Kept: true, Seen: true}}, "Inbox 2 · 0 working"},
+		{"mixed", []attention{{State: "Needs input", Until: 50}, {State: "Needs input", Until: 51}, {State: "Ready", Kept: true}, {State: "Working"}}, "Inbox 2 (1 input) · 1 working"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var panes []Pane
+			for _, a := range tc.rows {
+				panes = append(panes, Pane{attention: a})
+			}
+			if got := countAgents(panes, 50).statusBar(); got != tc.want {
+				t.Fatalf("status bar = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestTrackingHealth(t *testing.T) {
 	p := Pane{attention: readAttention("Codex:20:Finished", "Codex", 21, "")}
 	if p.State != "Awaiting hook" || !strings.Contains(p.health(10), "awaiting first hook") {

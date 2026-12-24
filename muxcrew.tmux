@@ -17,11 +17,13 @@ next=$(tmux show-options -gqv @muxcrew-next-key)
 tmux bind-key "${next:-a}" run-shell -b "'$quoted' next #{q:client_name}"
 
 # Keep the user's clock/theme and make sourcing this plugin idempotent.
-# The status command emits its own separator only while attention is due.
-segment="#('$quoted' status)"
+# Replace the previous segment in place, including inside a custom theme.
+legacy="#('$quoted' status)"
+segment="#('$quoted' status --bar)"
 right=$(tmux show-options -gv status-right)
 case "$right" in
     *"$segment"*) ;;
+    *"$legacy"*) tmux set-option -g status-right "${right%%"$legacy"*}$segment${right#*"$legacy"}" ;;
     *)
         tmux set-option -g status-right "$segment$right"
         length=$(tmux show-options -gv status-right-length)

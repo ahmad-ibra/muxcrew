@@ -161,7 +161,18 @@ func TestLiveTmux(t *testing.T) {
 	id := run("tmux", "display-message", "-p", "-t", "dev:one", "#{pane_id}")
 	t.Setenv("TMUX_PANE", id)
 
-	run("sh", filepath.Join("..", "..", "muxcrew.tmux"))
+	// Upgrade an existing segment in place without moving the user's clock.
+	run("tmux", "set", "-g", "status-right", "before #("+shellQuote(tool)+" status)after")
+	run("tmux", "set", "-g", "status-right-length", "70")
+	for range 2 {
+		run("sh", filepath.Join("..", "..", "muxcrew.tmux"))
+	}
+	if got := run("tmux", "show", "-gv", "status-right"); got != "before #("+shellQuote(tool)+" status --bar)after" {
+		t.Fatalf("status segment upgrade: %s", got)
+	}
+	if got := run("tmux", "show", "-gv", "status-right-length"); got != "70" {
+		t.Fatalf("status budget after upgrade = %s", got)
+	}
 	if keys := run("tmux", "list-keys", "-T", "prefix", "g"); !strings.Contains(keys, "display-popup") {
 		t.Fatal(keys)
 	}
@@ -430,6 +441,9 @@ func TestLiveTmux(t *testing.T) {
 	defer stray.Process.Kill()
 	claudeEvent(strayHooks, fmt.Sprintf(`{"hook_event_name":"Stop","session_id":%q,"transcript_path":%q}`, strayID, strayTranscript))
 	if got := run(tool, "status"); got != "2 need input" {
+		t.Fatal(got)
+	}
+	if got := run(tool, "status", "--bar"); got != "Inbox 2 (2 input) · 0 working" {
 		t.Fatal(got)
 	}
 	current := func() string { return run("tmux", "list-clients", "-F", "#{pane_id}") }
