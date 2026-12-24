@@ -20,6 +20,16 @@ func run(args []string) error {
 		args = []string{"view"}
 	}
 	switch args[0] {
+	case "resume-here":
+		return resumeHere()
+	case "checkpoint":
+		if len(args) == 2 {
+			return checkpointAgents(args[1])
+		}
+	case "before-restore":
+		return beforeRestore()
+	case "restored":
+		return markRestored()
 	case "focus":
 		if len(args) == 6 {
 			err := focusAlert(server(args[1]), args[2], args[3], args[4], args[5])

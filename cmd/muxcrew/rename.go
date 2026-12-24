@@ -71,6 +71,7 @@ func (v *view) drawRename(w, h int, style tcell.Style) {
 	edit := v.rename
 	if edit.result != nil {
 		v.line(1, h-2, w, "Saving window and "+edit.target.Agent+" session name…", style)
+		v.actionBar(shortcut{}, shortcut{}, false)
 		v.showProgress("Renaming to "+string(edit.name), edit.frame)
 		return
 	}
@@ -82,11 +83,10 @@ func (v *view) drawRename(w, h int, style tcell.Style) {
 		skip++
 	}
 	v.line(1, h-2, w, label+string(edit.name[skip:]), style)
-	hint := "Enter rename window + session  Esc cancel  Ctrl-u clear"
 	if v.message != "" {
-		hint = v.message + " · " + hint
+		v.line(1, h-3, w, v.message, tcell.StyleDefault.Foreground(tcell.NewHexColor(0xffcb75)))
 	}
-	v.line(1, h-1, w, hint, style)
+	v.actionBar(shortcut{"Enter", "Save name"}, shortcut{"Esc", "Cancel"}, false, shortcut{"Ctrl-u", "Clear"})
 	if col < w && h >= 2 {
 		v.screen.ShowCursor(col, h-2)
 	}

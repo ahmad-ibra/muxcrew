@@ -13,6 +13,21 @@ for hook in client-attached client-session-changed session-window-changed window
 done
 ```
 
+To restore the previous tmux-resurrect hooks in the running server:
+
+```sh
+for hook in post-save-layout pre-restore-all pre-restore-pane-processes; do
+    case "$(tmux show -gqv "@resurrect-hook-$hook")" in
+        *muxcrew_recovery_hook)
+            prior=$(tmux show -gqv "@muxcrew-original-$hook")
+            if [ -n "$prior" ]; then tmux set -g "@resurrect-hook-$hook" "$prior"
+            else tmux set -gu "@resurrect-hook-$hook"; fi ;;
+    esac
+    tmux set -gu "@muxcrew-original-$hook"
+done
+tmux set -gu @muxcrew-before-restore
+```
+
 Inspect `tmux show -gv status-right` and remove the MuxCrew `#(... status)` segment. Restore the previous `status-right-length` if the plugin added 30 columns. Remove its bookkeeping option with `tmux set -gu @muxcrew-status-length`. Keep your other status segments and bindings.
 
 For Homebrew, run `brew uninstall muxcrew` and optionally `brew untap ahmad-ibra/muxcrew`. For a source install, remove the plugin checkout when you are finished with it.
