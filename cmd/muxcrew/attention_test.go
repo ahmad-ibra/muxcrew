@@ -145,10 +145,26 @@ func TestActivityDetailsAndIdentity(t *testing.T) {
 	if a.Detail != "Agent asked: Should I publish them?" || a.Outcome != "" {
 		t.Fatal(a)
 	}
+	a.Outcome = "2/2 checks passed"
 	before := len(a.History)
 	update(`{"hook_event_name":"Stop"}`)
-	if len(a.History) != before {
-		t.Fatal("duplicate stop added history")
+	if len(a.History) != before || a.Detail != "Agent asked: Should I publish them?" {
+		t.Fatal("duplicate stop replaced the reply", a.Detail)
+	}
+	update(`{"hook_event_name":"UserPromptSubmit"}`)
+	update(`{"hook_event_name":"PostToolUse","tool_name":"Bash","tool_input":{"command":"gh pr checks --json bucket"},"tool_response":{"stdout":"[{\"bucket\":\"pass\"}]"}}`)
+	update(`{"hook_event_name":"PostToolUse","tool_name":"Bash","tool_input":{"command":"git push"},"tool_response":{"stdout":""}}`)
+	update(`{"hook_event_name":"Stop","last_assistant_message":"Why did CI fail?\nThe cache key was stale. Pushed https://github.com/example/work/pull/3"}`)
+	if a.Detail != "https://github.com/example/work/pull/3" {
+		t.Fatal("superseded outcome or earlier question shown", a.Detail)
+	}
+	update(`{"hook_event_name":"UserPromptSubmit"}`)
+	update(`{"hook_event_name":"PostToolUse","tool_name":"Bash","tool_input":{"command":"gh pr create --fill || echo https://github.com/example/work/pull/9"},"tool_response":{"exit_code":0,"stdout":"https://github.com/example/work/pull/9"}}`)
+	if strings.HasPrefix(a.Detail, "Opened") {
+		t.Fatal("compound command reported as an opened PR", a.Detail)
+	}
+	if got := (Pane{attention: a}).context(a.LastHook); !strings.HasPrefix(got, "Draft · ") {
+		t.Fatal("working row hides its draft", got)
 	}
 	a, _ = a.transition(event{Kind: "SessionStart"}, "two", 500)
 	if len(a.History) != 1 || a.Draft != "" {

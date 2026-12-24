@@ -460,6 +460,19 @@ func TestLiveTmux(t *testing.T) {
 	if got := run(tool, "status"); got != "1 needs input · 1 reply" {
 		t.Fatal("visible completion disappeared without a visit", got)
 	}
+	// Jumping to the pane already on screen changes no focus, yet still counts as a visit.
+	onScreen, err := inventory()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range onScreen {
+		if p.ID == id {
+			run(tool, "focus", socket, run("tmux", "display", "-p", "#{pid}"), id, fmt.Sprint(p.PID), "")
+		}
+	}
+	if got := run(tool, "status"); got != "1 needs input" {
+		t.Fatal("jump to the focused pane left its reply unread", got)
+	}
 	// Returning with last-pane is a visit, the same as select-pane.
 	side := run("tmux", "split-window", "-d", "-P", "-F", "#{pane_id}", "-t", id, "sleep 240")
 	run("tmux", "select-pane", "-t", side)

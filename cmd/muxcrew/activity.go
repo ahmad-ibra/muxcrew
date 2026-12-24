@@ -22,10 +22,11 @@ type activityEntry struct {
 }
 
 func (a *activity) remember(now int64, detail string) {
+	detail = summary(detail)
 	if n := len(a.History); n > 0 && a.History[n-1].Text == detail {
 		return
 	}
-	a.History = append(a.History, activityEntry{now, summary(detail)})
+	a.History = append(a.History, activityEntry{now, detail})
 	if len(a.History) > 16 {
 		a.History = a.History[len(a.History)-16:]
 	}
@@ -83,8 +84,9 @@ func (e event) toolOutcome(op string) string {
 	if code == nil {
 		code = result.ExitStatus
 	}
-	// Count checks only when gh itself produced structured check records.
-	if strings.HasPrefix(op, "gh pr checks ") && !strings.ContainsAny(op, "|&;<>$`\n") {
+	// Trust gh output only when nothing else in the command could have produced it.
+	plain := !strings.ContainsAny(op, "|&;<>$`\n")
+	if plain && strings.HasPrefix(op, "gh pr checks ") {
 		var checks []struct{ Bucket string }
 		if json.Unmarshal([]byte(result.Stdout), &checks) == nil && len(checks) > 0 {
 			passed, failed, pending := 0, 0, 0
@@ -110,7 +112,7 @@ func (e event) toolOutcome(op string) string {
 			}
 		}
 	}
-	if strings.HasPrefix(op, "gh pr create") && code != nil && *code == 0 {
+	if plain && strings.HasPrefix(op, "gh pr create") && code != nil && *code == 0 {
 		url := strings.TrimSpace(result.Stdout)
 		if match := pullRequestURL.FindString(url); match != "" && match == url {
 			return summary("Opened " + url)
@@ -133,14 +135,11 @@ var pullRequestURL = regexp.MustCompile(`https://github\.com/[A-Za-z0-9_.-]+/[A-
 // Questions are attributed to the final reply. They don't block the agent like a permission hook.
 func replyDetail(message, outcome string) string {
 	lines := strings.Split(strings.TrimSpace(message), "\n")
-	for i := len(lines) - 1; i >= 0; i-- {
-		line := strings.TrimSpace(lines[i])
-		if strings.HasSuffix(line, "?") {
-			if j := strings.LastIndex(line, ". "); j >= 0 {
-				line = line[j+2:]
-			}
-			return summary("Agent asked: " + line)
+	if line := strings.TrimSpace(lines[len(lines)-1]); strings.HasSuffix(line, "?") {
+		if j := strings.LastIndex(line, ". "); j >= 0 {
+			line = line[j+2:]
 		}
+		return summary("Agent asked: " + line)
 	}
 	link := pullRequestURL.FindString(message)
 	if link != "" {

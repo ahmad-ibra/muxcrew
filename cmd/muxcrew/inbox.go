@@ -211,21 +211,16 @@ func updateInbox(target Pane, action, text string) (string, error) {
 	return message, err
 }
 
-// Keep draft bytes outside tmux's command parser. Check foreground and copy mode again
-// inside the tmux queue before inserting into the live composer. The user submits from the actual agent.
+// Keep draft bytes outside tmux's command parser. The row read under the lock found the agent
+// in the foreground. Check that command and copy mode again inside the tmux queue before
+// inserting into the live composer. The user submits from the actual agent.
 func (s server) stageDraft(p Pane, text string) (bool, error) {
-	command, err := s.run("display-message", "-p", "-t", p.ID, "#{pane_current_command}")
-	if err != nil {
-		return false, err
-	}
-	if agentName(command) != p.Agent || strings.Contains(command, "/") {
-		return false, errors.New("Agent is not in the foreground; draft retained")
-	}
 	buffer := fmt.Sprintf("muxcrew-draft-%d-%d", os.Getpid(), time.Now().UnixNano())
-	if _, err = s.run("set-buffer", "-b", buffer, "--", text); err != nil {
+	if _, err := s.run("set-buffer", "-b", buffer, "--", text); err != nil {
 		return false, err
 	}
 	defer s.run("delete-buffer", "-b", buffer)
+	command := strings.NewReplacer("#", "##", ",", "#,", "}", "#}").Replace(p.Command)
 	guard := "#{&&:#{==:#{pane_in_mode},0},#{==:#{pane_current_command}," + command + "}}"
 	out, err := s.run("if-shell", "-F", "-t", p.ID, guard,
 		"paste-buffer -p -t "+p.ID+" -b "+buffer+" ; display-message -p staged",

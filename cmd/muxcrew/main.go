@@ -38,10 +38,6 @@ func run(args []string) error {
 			}
 			return err
 		}
-	case "notifications":
-		if len(args) == 2 && args[1] == "test" {
-			return testNotification()
-		}
 	case "status":
 		rows, err := inventory()
 		if err != nil {
@@ -97,7 +93,7 @@ func run(args []string) error {
 			return configureHooks(args[1] == "install")
 		}
 	case "help", "--help", "-h":
-		fmt.Println("muxcrew list | status | next CLIENT | view [client] | notifications test | hooks install | hooks remove")
+		fmt.Println("muxcrew list | status | next CLIENT | view [client] | hooks install | hooks remove")
 		return nil
 	}
 	return errors.New("unknown arguments (try muxcrew help)")

@@ -29,15 +29,6 @@ func notifierBundle() string {
 	return ""
 }
 
-func testNotification() error {
-	app := notifierBundle()
-	if app == "" {
-		return errors.New("MuxCrew.app is unavailable; install the macOS Homebrew package with the dedicated notifier")
-	}
-	_, err := cmd("/usr/bin/open", "-n", "-g", "-a", app, "--args", "-title", "MuxCrew", "-message", "Your MuxCrew notifications are enabled.", "-sound", "default")
-	return err
-}
-
 // Notification Center invokes the action in a GUI environment. Capture the
 // socket, server generation and agent identity while the hook is running.
 func (s server) clickableNotification(p Pane, state, sound string) bool {

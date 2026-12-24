@@ -467,13 +467,20 @@ func dashboard(client string) error {
 }
 func (v *view) jump(p Pane) error {
 	var err error
-	v.wait("Switching to "+p.Window, func() { err = server("").jump(v.client, p) })
+	v.wait("Switching to "+p.Window, func() {
+		var s server
+		if s, err = localServer(); err == nil {
+			err = s.jump(v.client, p)
+		}
+	})
 	return err
 }
 
 func (s server) jump(client string, p Pane) error {
-	_, err := s.run("switch-client", "-c", client, "-t", p.SessionID, ";", "select-window", "-t", p.SessionID+":"+p.WindowID, ";", "select-pane", "-t", p.ID)
-	return err
+	if _, err := s.run("switch-client", "-c", client, "-t", p.SessionID, ";", "select-window", "-t", p.SessionID+":"+p.WindowID, ";", "select-pane", "-t", p.ID); err != nil {
+		return err
+	}
+	return s.markSeen(p)
 }
 
 // A grouped session shares the real windows. The popup gets its own client

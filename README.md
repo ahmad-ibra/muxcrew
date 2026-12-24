@@ -67,7 +67,7 @@ The tmux status bar counts pending requests and replies. A reply arriving while 
 | Needs input | Waiting for an answer or approval. |
 | Ready | The last turn ended. You can assign the next task. |
 
-Both macOS and Linux show alerts in tmux. With Homebrew on macOS, run `muxcrew notifications test` and allow **MuxCrew** when prompted. In **System Settings → Notifications → MuxCrew**, enable Desktop and Notification Center and choose **Persistent** to keep banners until dismissed. This preference applies only to MuxCrew. Click an agent alert to jump to its pane. Requests use the default sound and completed turns use Pop. Closing a Mac banner leaves the tmux inbox alone.
+Both macOS and Linux show alerts in tmux. With Homebrew on macOS, desktop alerts come from **MuxCrew**. After the first one, open **System Settings → Notifications → MuxCrew**, enable Desktop and Notification Center and choose **Persistent** to keep banners until dismissed. This preference applies only to MuxCrew. Click an agent alert to jump to its pane. Requests use the default sound and completed turns use Pop. Closing a Mac banner leaves the tmux inbox alone.
 
 ## Upgrade or remove
 

@@ -124,6 +124,7 @@ func (a attention) transition(e event, thread string, now int64) (attention, boo
 		a.Outcome = ""
 		a.Detail = "Processing prompt"
 	case "PreToolUse", "PostToolUse":
+		a.Outcome = ""
 		if tool := op; state == "Working" && tool != "" {
 			if e.Kind == "PreToolUse" {
 				a.Detail = "Running " + tool
@@ -135,7 +136,7 @@ func (a attention) transition(e event, thread string, now int64) (attention, boo
 			}
 		}
 	case "Stop":
-		if message := replyDetail(e.LastMessage, a.Outcome); message != "" || a.Detail == "" {
+		if message := replyDetail(e.LastMessage, a.Outcome); a.Detail == "" || message != "" && e.LastMessage != "" {
 			a.Detail = message
 		}
 		if a.Detail == "" {
@@ -250,15 +251,20 @@ func jumpWaiting(client string) error {
 		if err != nil {
 			return
 		}
+		var s server
+		s, err = localServer()
+		if err != nil {
+			return
+		}
 		var rows []Pane
-		rows, err = inventory()
+		rows, err = s.panes()
 		if err != nil {
 			return
 		}
 		var p Pane
 		p, found = nextWaiting(rows, current, time.Now().UnixNano())
 		if found {
-			err = server("").jump(client, p)
+			err = s.jump(client, p)
 		}
 	}, func(frame int) {
 		tm("display-message", "-c", client, "-d", "250", "MuxCrew  "+spinner(frame)+" Finding next agent")
@@ -302,6 +308,27 @@ func visitVisible(s server) error {
 					return err
 				}
 				seen = true
+			}
+		}
+		return nil
+	})
+	if seen {
+		s.refresh()
+	}
+	return err
+}
+
+func (s server) markSeen(target Pane) error {
+	if target.State != "Ready" || target.Seen {
+		return nil
+	}
+	seen := false
+	err := s.locked(func(rows []Pane) error {
+		for _, p := range rows {
+			if p.ID == target.ID && p.PID == target.PID && p.Agent == target.Agent && p.Thread == target.Thread && p.Since == target.Since && p.State == "Ready" && !p.Seen {
+				p.Seen = true
+				seen = true
+				return s.save(p.ID, p.attention)
 			}
 		}
 		return nil
@@ -383,6 +410,13 @@ func age(ns, now int64) string {
 	}
 }
 func (p Pane) context(now int64) string {
+	if p.Draft != "" {
+		return "Draft · " + p.describe(now)
+	}
+	return p.describe(now)
+}
+
+func (p Pane) describe(now int64) string {
 	switch {
 	case p.State == "Needs input":
 		parts := []string{}
@@ -428,9 +462,6 @@ func (p Pane) context(now int64) string {
 		detail = "Kept · " + detail
 	} else if p.State == "Ready" && !p.Seen {
 		detail = "New reply · " + strings.TrimPrefix(detail, "Reply ready · ")
-	}
-	if p.Draft != "" {
-		detail = "Draft · " + detail
 	}
 	return detail
 }

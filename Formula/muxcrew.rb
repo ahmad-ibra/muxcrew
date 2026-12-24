@@ -20,7 +20,8 @@ class Muxcrew < Formula
       notifier = Formula["terminal-notifier"].opt_prefix
       app = libexec/"MuxCrew.app"
       cp_r notifier/"terminal-notifier.app", app
-      (app/"Contents/Resources").install notifier/"LICENSE.md" => "terminal-notifier-LICENSE.md"
+      notice = notifier/"LICENSE.md"
+      cp notice, app/"Contents/Resources/terminal-notifier-LICENSE.md" if notice.exist?
       plist = app/"Contents/Info.plist"
       system "/usr/bin/plutil", "-replace", "CFBundleIdentifier", "-string", "io.github.ahmad-ibra.muxcrew", plist
       system "/usr/bin/plutil", "-replace", "CFBundleName", "-string", "MuxCrew", plist
