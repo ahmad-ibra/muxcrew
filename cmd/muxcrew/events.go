@@ -16,6 +16,7 @@ import (
 type event struct {
 	Transcript  string          `json:"transcript_path"`
 	LastMessage string          `json:"last_assistant_message"`
+	Result      json.RawMessage `json:"tool_response"`
 	Input       json.RawMessage `json:"tool_input"`
 	Message     string          `json:"message"`
 	Reason      string          `json:"reason"`
@@ -51,9 +52,9 @@ func (e event) state() string {
 			return "Needs input"
 		}
 	case "Stop":
-		return "Finished"
+		return "Ready"
 	case "SessionEnd":
-		return "Tracking"
+		return "Awaiting hook"
 	}
 	return ""
 }
@@ -98,9 +99,13 @@ func record(agent string, r io.Reader) error {
 				next.StoreDir = os.Getenv("CLAUDE_CONFIG_DIR")
 				next.Project = claudeProject(next.StoreDir, e.Transcript, thread)
 			}
-			if next.State == "Finished" && !next.Seen {
+			if next.State == "Ready" && !next.Seen {
 				visible, _ := srv.clients("#{pane_id}")
-				next.Seen = slices.Contains(visible, id)
+				// A pane can stay focused while its owner is away. Only a subsequent
+				// visit, an explicit dismissal, or the next turn consumes this reply.
+				if len(visible) > 0 {
+					next.Focused = slices.Contains(visible, id)
+				}
 			}
 			if err := srv.save(id, next); err != nil {
 				return err
@@ -131,10 +136,10 @@ func (srv server) notify(p Pane, state string) {
 	}
 	if runtime.GOOS == "darwin" {
 		sound := "default"
-		if state == "Finished" {
+		if state == "Ready" {
 			sound = "Pop"
 		}
-		if srv.clickableNotification(p, state, sound) {
+		if srv.clickableNotification(p, state, sound) || notifierBundle() != "" {
 			return
 		}
 		// Pass titles as argv so user window names never become AppleScript source.

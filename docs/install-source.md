@@ -13,6 +13,6 @@ Add `run-shell '/absolute/path/to/muxcrew/muxcrew.tmux'` to your tmux config and
 
 With TPM, add `set -g @plugin 'ahmad-ibra/muxcrew'` to your tmux config and press prefix + I. Run the build and hook install commands in TPM’s MuxCrew checkout, then reload the config.
 
-On macOS, install `terminal-notifier` for clickable desktop alerts. Without it, MuxCrew uses Script Editor notifications.
+The macOS Homebrew package includes MuxCrew.app for per-app notification settings. Standalone builds use `terminal-notifier` for clickable desktop alerts. Without it, MuxCrew uses Script Editor notifications.
 
 Tagged [releases](https://github.com/ahmad-ibra/muxcrew/releases) provide macOS and Linux binaries for arm64 and amd64. To skip the build, extract the matching binary into the checkout’s `bin/` directory before installing the hooks.

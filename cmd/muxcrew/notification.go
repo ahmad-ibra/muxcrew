@@ -11,13 +11,38 @@ import (
 	"strings"
 )
 
+// Homebrew installs a private app beside the CLI. Its signed bundle identifier
+// gives MuxCrew its own notification permission and alert style on macOS.
+func notifierBundle() string {
+	exe, err := os.Executable()
+	if err != nil {
+		return ""
+	}
+	exe, err = filepath.EvalSymlinks(exe)
+	if err != nil {
+		return ""
+	}
+	path := filepath.Join(filepath.Dir(filepath.Dir(exe)), "libexec", "MuxCrew.app")
+	if exists(filepath.Join(path, "Contents", "MacOS", "terminal-notifier")) {
+		return path
+	}
+	return ""
+}
+
+// Let a user register the MuxCrew entry in System Settings before any agent finishes.
+func testNotification() error {
+	app := notifierBundle()
+	if app == "" {
+		return errors.New("the dedicated notifier is available in the macOS Homebrew package")
+	}
+	_, err := cmd("/usr/bin/open", "-n", "-g", "-a", app, "--args", "-title", "MuxCrew", "-message", "MuxCrew notification test", "-sound", "default")
+	return err
+}
+
 // Notification Center invokes the action in a GUI environment. Capture the
 // socket, server generation and agent identity while the hook is running.
 func (s server) clickableNotification(p Pane, state, sound string) bool {
-	notifier, err := exec.LookPath("terminal-notifier")
-	if err != nil {
-		return false
-	}
+
 	exe, err := os.Executable()
 	if err != nil {
 		return false
@@ -36,7 +61,16 @@ func (s server) clickableNotification(p Pane, state, sound string) bool {
 	for _, arg := range []string{string(s), pid, p.ID, strconv.Itoa(p.PID), p.Thread} {
 		command += " " + shellQuote(arg)
 	}
-	_, err = cmd(notifier, "-title", "MuxCrew · "+p.Window+" · "+p.Agent, "-message", state, "-sound", sound, "-execute", command)
+	args := []string{"-title", "MuxCrew · " + p.Window + " · " + p.Agent, "-message", state, "-sound", sound, "-execute", command}
+	if app := notifierBundle(); app != "" {
+		_, err = cmd("/usr/bin/open", append([]string{"-n", "-g", "-a", app, "--args"}, args...)...)
+		return err == nil
+	}
+	notifier, err := exec.LookPath("terminal-notifier")
+	if err != nil {
+		return false
+	}
+	_, err = cmd(notifier, args...)
 	return err == nil
 }
 

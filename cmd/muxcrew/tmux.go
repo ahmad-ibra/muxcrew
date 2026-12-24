@@ -16,7 +16,8 @@ import (
 type Pane struct {
 	ID, WindowID, SessionID, Session, Index, Number, Window string
 	attention
-	Title string
+	Title   string
+	Command string
 }
 
 func (p Pane) Target() string { return p.Session + ":" + p.Index + "." + p.Number }
@@ -152,7 +153,7 @@ func (s server) panes() ([]Pane, error) {
 			continue
 		}
 		seen[f[0]] = true
-		rows = append(rows, Pane{ID: f[0], SessionID: f[1], Session: f[2], Index: f[3], Number: f[4], Title: f[8], WindowID: f[9], Window: clean(f[10]), attention: readAttention(f[7], a, pid, f[8])})
+		rows = append(rows, Pane{ID: f[0], SessionID: f[1], Session: f[2], Index: f[3], Number: f[4], Title: f[8], Command: f[6], WindowID: f[9], Window: clean(f[10]), attention: readAttention(f[7], a, pid, f[8])})
 	}
 	sort.SliceStable(rows, func(i, j int) bool { return rank(rows[i].State) < rank(rows[j].State) })
 	return rows, nil
@@ -161,7 +162,7 @@ func rank(s string) int {
 	switch s {
 	case "Needs input":
 		return 0
-	case "Finished":
+	case "Ready":
 		return 1
 	case "Working":
 		return 2

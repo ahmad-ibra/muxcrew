@@ -24,11 +24,13 @@ Run `tmux source-file ~/.tmux.conf`. Start or resume `codex` or `claude` inside 
 
 ## Keys
 
+The footer shows the most relevant actions for the selected agent. Press **?** for the [full shortcut guide](docs/shortcuts.png).
+
 | Key | Action |
 | --- | --- |
 | Prefix + g | Open on the current agent, or the first agent from a shell pane. |
-| Prefix + a | Cycle through pending input requests, then finished agents. Oldest first in each group. |
-| ? | Show all shortcuts for the current view. Esc returns. |
+| Prefix + a | Visit pending input requests, then new or kept replies. Oldest first in each group. |
+| ? | Show the complete shortcut guide. F1 also works while editing. Esc returns. |
 | j / k or ↓ / ↑ | Select the next or previous agent. |
 | h / l or ← / → | Pan the preview. |
 | Tab | Toggle scrollback. Use hjkl or arrows to scroll. |
@@ -38,6 +40,11 @@ Run `tmux source-file ~/.tmux.conf`. Start or resume `codex` or `claude` inside 
 | R | Rename the window and the selected agent conversation. Ctrl-u clears, Esc cancels editing, Enter saves. |
 | S, then Enter | Resume saved agents in their restored panes. Esc cancels. |
 | s, then 1 or 2 | Snooze an input request for 10 or 30 minutes. |
+| i | Toggle between the inbox and all agents. |
+| K / x | Keep a ready reply for later / dismiss it. |
+| H | Show recent activity since your last visit, followed by earlier events. |
+| d | Edit the selected agent’s next task. Enter saves. Save an empty draft to clear it. |
+| D | Review a draft for a ready or idle agent. Enter opens its composer with the text inserted. Edit or send there, then F12 returns. |
 | q or Esc | Close the picker. |
 
 The picker shows a spinner during a rename or any slow operation. Prefix + a shows one in the tmux status line while it finds the next agent.
@@ -46,9 +53,9 @@ Resume a renamed conversation with `codex resume "name"` or `claude --resume "na
 
 With tmux-resurrect, save the layout as usual. tmux-continuum autosaves also include agent details. After restoring the layout, press **prefix + g**, then **Shift-S**. Review the panes and press **Enter**. MuxCrew opens each saved conversation in its original directory and skips running agents and busy panes. Older snapshots without a conversation ID open the agent’s own resume picker.
 
-Details shows the latest tool or input request during a turn. After completion, it shows a short excerpt from the final reply when available.
+Details shows the command, file, or question behind a hook. After a turn it favors a follow-up question, a PR link, or an observed tool result. **H** shows up to 16 recent events. History and drafts stay in the live tmux pane and belong to its current agent.
 
-The status bar counts pending input requests and unseen completions. Visiting a finished pane clears its count. Prefix + a can still return to it until its state changes. A snoozed request returns if it still needs input. To change the jump key, set `@muxcrew-next-key` before loading the plugin.
+The tmux status bar counts pending requests and replies. A reply arriving while you’re away stays unread, even in the active pane. Visiting the pane or pressing **x** clears the reply from the inbox. **K** keeps it there through visits until you dismiss it or start the next turn. Input requests stay until answered or snoozed. Set `@muxcrew-next-key` before loading the plugin to change the jump key.
 
 ## Agent states and alerts
 
@@ -56,13 +63,13 @@ The status bar counts pending input requests and unseen completions. Visiting a 
 
 | State | Meaning |
 | --- | --- |
-| Tracking | Agent detected, awaiting its first hook event. |
+| Awaiting hook | Agent detected, awaiting its first hook event. |
 | Idle | Session started or a turn stopped early. |
 | Working | Processing a prompt. |
 | Needs input | Waiting for an answer or approval. |
-| Finished | Turn complete. |
+| Ready | The last turn ended. You can assign the next task. |
 
-Both macOS and Linux show alerts in tmux. On macOS, allow **terminal-notifier** in System Settings → Notifications. Click a desktop alert to jump to the agent. Input requests use the default sound. Finished turns use Pop.
+Both macOS and Linux show alerts in tmux. With Homebrew on macOS, desktop alerts come from **MuxCrew**. Run `muxcrew notifications test` to request permission and send a test banner. Then open **System Settings → Notifications → MuxCrew**, enable Desktop and Notification Center and choose **Persistent** to keep banners until dismissed. This preference applies only to MuxCrew. Click an agent alert to jump to its pane. Requests use the default sound and completed turns use Pop. Closing a Mac banner leaves the tmux inbox alone.
 
 ## Upgrade or remove
 

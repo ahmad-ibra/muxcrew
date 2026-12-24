@@ -18,7 +18,7 @@ func TestPickerStatusColors(t *testing.T) {
 	defer screen.Fini()
 	screen.SetSize(66, 24)
 	v := view{screen: screen, previewLines: []previewLine{}}
-	for _, state := range []string{"Working", "Tracking", "Finished", "Needs input", "Idle"} {
+	for _, state := range []string{"Working", "Awaiting hook", "Ready", "Needs input", "Idle"} {
 		v.rows = append(v.rows, Pane{attention: attention{State: state}})
 	}
 	colors := map[tcell.Color]string{}
@@ -188,5 +188,63 @@ func TestInteractKeepsTmuxFailureInPicker(t *testing.T) {
 				t.Fatalf("grouped session cleanup: %s", log)
 			}
 		})
+	}
+}
+
+func TestShortcutGuideIncludesActionsWithoutAnAgent(t *testing.T) {
+	s := tcell.NewSimulationScreen("UTF-8")
+	if err := s.Init(); err != nil {
+		t.Fatal(err)
+	}
+	defer s.Fini()
+	s.SetSize(80, 16)
+	v := view{screen: s, nextKey: "n"}
+	var guide strings.Builder
+	for _, offset := range []int{0, 10, 20, 30, 40} {
+		v.keysOffset = offset
+		v.drawKeys()
+		for y := 2; y < 14; y++ {
+			for x := 0; x < 80; x++ {
+				r, _, _, _ := s.GetContent(x, y)
+				guide.WriteRune(r)
+			}
+			guide.WriteByte('\n')
+		}
+	}
+	for _, label := range []string{"Prefix n", "Keep or release", "Snooze", "Review draft", "Activity since last visit", "Review saved agents", "F12", "while typing"} {
+		if !strings.Contains(guide.String(), label) {
+			t.Errorf("missing shortcut %q", label)
+		}
+	}
+}
+
+func TestShortcutGuideWrapsAtNarrowWidths(t *testing.T) {
+	for _, width := range []int{16, 32} {
+		s := tcell.NewSimulationScreen("UTF-8")
+		if err := s.Init(); err != nil {
+			t.Fatal(err)
+		}
+		s.SetSize(width, 12)
+		v := view{screen: s, nextKey: "n"}
+		var guide []string
+		for offset := 0; offset < 400; offset += 8 {
+			v.keysOffset = offset
+			v.drawKeys()
+			for y := 2; y < 10; y++ {
+				var line strings.Builder
+				for x := 0; x < width; x++ {
+					r, _, _, _ := s.GetContent(x, y)
+					line.WriteRune(r)
+				}
+				guide = append(guide, strings.TrimSpace(line.String()))
+			}
+		}
+		s.Fini()
+		text := strings.Join(strings.Fields(strings.Join(guide, " ")), " ")
+		for _, want := range []string{"Prefix n", "←→ / Home/End", "hjkl / arrows", "Snooze a request for 10 / 30 minutes", "Open reviewed draft in composer", "Return after editing or sending in agent"} {
+			if !strings.Contains(text, want) {
+				t.Errorf("width %d: guide clips %q", width, want)
+			}
+		}
 	}
 }

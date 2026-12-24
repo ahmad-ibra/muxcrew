@@ -49,7 +49,14 @@ func TestMain(m *testing.M) {
 				return
 			}
 			fmt.Println("\x1b[35mUpdated README and ran the test suite.\x1b[0m")
-			time.Sleep(4 * time.Minute)
+			if log := os.Getenv("MUXCREW_TEST_DRAFTS"); log != "" {
+				scanner := bufio.NewScanner(os.Stdin)
+				for scanner.Scan() {
+					_ = os.WriteFile(filepath.Join(log, os.Getenv("TMUX_PANE")), scanner.Bytes(), 0600)
+				}
+			} else {
+				time.Sleep(4 * time.Minute)
+			}
 			return
 		}
 		fmt.Println("Would you like to run the integration tests?")
@@ -118,6 +125,7 @@ func TestLiveTmux(t *testing.T) {
 		}
 	}
 	t.Setenv("MUXCREW_TEST_HOOKS", hooks)
+	t.Setenv("MUXCREW_TEST_DRAFTS", dir)
 	if err := os.WriteFile(filepath.Join(bin, "osascript"), []byte("#!/bin/sh\nprintf '%s\\n' \"$@\" >> \"$MUXCREW_TEST_ALERT_LOG\"\n"), 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -210,7 +218,7 @@ func TestLiveTmux(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, msg := range []string{"one · Codex", "Needs input", "release review · Codex", "Finished"} {
+		for _, msg := range []string{"one · Codex", "Needs input", "release review · Codex", "Ready"} {
 			if strings.Count(string(notices), msg) != 1 {
 				t.Fatalf("missing or duplicate %q: %s", msg, notices)
 			}
@@ -219,7 +227,7 @@ func TestLiveTmux(t *testing.T) {
 			t.Fatalf("sound arguments: %s", notices)
 		}
 	}
-	if v := run(tool, "list"); !strings.Contains(v, "release review\tCodex\tFinished") {
+	if v := run(tool, "list"); !strings.Contains(v, "release review\tCodex\tReady") {
 		t.Fatal(v)
 	}
 	// The server runs hooks with the wrong (or absent) tmux environment.
@@ -247,16 +255,16 @@ func TestLiveTmux(t *testing.T) {
 		t.Fatal("wrong pane for daemon event")
 	}
 	daemonEvent("Stop", false)
-	if !strings.Contains(run(tool, "list"), "second codex\tCodex\tFinished") {
+	if !strings.Contains(run(tool, "list"), "second codex\tCodex\tReady") {
 		t.Fatal("daemon outside tmux did not reach default server")
 	}
 	run("tmux", "select-pane", "-t", id, "-T", thread[:29]+"... | repo")
 	daemonEvent("UserPromptSubmit", true)
-	if !strings.Contains(run(tool, "list"), "second codex\tCodex\tFinished") || run("tmux", "show-options", "-pqv", "-t", id, "@muxcrew_hook") != original {
+	if !strings.Contains(run(tool, "list"), "second codex\tCodex\tReady") || run("tmux", "show-options", "-pqv", "-t", id, "@muxcrew_hook") != original {
 		t.Fatal("ambiguous event was delivered")
 	}
 	run("tmux", "select-pane", "-t", second, "-T", other[:29]+"... | repo")
-	if !strings.Contains(run(tool, "list"), "second codex\tCodex\tTracking") {
+	if !strings.Contains(run(tool, "list"), "second codex\tCodex\tAwaiting hook") {
 		t.Fatal("old conversation status carried over")
 	}
 	run("tmux", "kill-pane", "-t", second)
@@ -435,28 +443,42 @@ func TestLiveTmux(t *testing.T) {
 	// Select the lobby so the real completion occurs in a background pane.
 	run("tmux", "select-window", "-t", lobby)
 	externalEvent("codex", id, `{"hook_event_name":"Stop"}`)
-	if got := run(tool, "status"); got != "1 needs input · 1 finished" {
+	if got := run(tool, "status"); got != "1 needs input · 1 reply" {
 		t.Fatal(got)
 	}
 	// From the lobby, visit the pending request first, then the completion.
-	// A visit clears the completion count but keeps that agent in the cycle.
-	for _, want := range []string{two, id, two, id} {
+	// A visit consumes the reply, leaving only the pending request.
+	for _, want := range []string{two, id, two} {
 		run("tmux", "send-keys", "-t", driver, "C-b", "a")
 		wait(func() bool { return current() == want })
 	}
 	wait(func() bool { return run(tool, "status") == "1 needs input" })
-	// A turn that ends in the pane the client is showing was seen as it happened.
+	run("tmux", "select-window", "-t", id)
+	// A reply stays unread even if the owner left this pane on screen.
 	externalEvent("codex", id, `{"hook_event_name":"UserPromptSubmit"}`)
 	externalEvent("codex", id, `{"hook_event_name":"Stop"}`)
+	if got := run(tool, "status"); got != "1 needs input · 1 reply" {
+		t.Fatal("visible completion disappeared without a visit", got)
+	}
+	// Jumping to the pane already on screen changes no focus, yet still counts as a visit.
+	onScreen, err := inventory()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range onScreen {
+		if p.ID == id {
+			run(tool, "focus", socket, run("tmux", "display", "-p", "#{pid}"), id, fmt.Sprint(p.PID), "")
+		}
+	}
 	if got := run(tool, "status"); got != "1 needs input" {
-		t.Fatal("visible completion counted as unseen", got)
+		t.Fatal("jump to the focused pane left its reply unread", got)
 	}
 	// Returning with last-pane is a visit, the same as select-pane.
 	side := run("tmux", "split-window", "-d", "-P", "-F", "#{pane_id}", "-t", id, "sleep 240")
 	run("tmux", "select-pane", "-t", side)
 	externalEvent("codex", id, `{"hook_event_name":"UserPromptSubmit"}`)
 	externalEvent("codex", id, `{"hook_event_name":"Stop","last_assistant_message":"Tests passed"}`)
-	if got := run(tool, "status"); got != "1 needs input · 1 finished" {
+	if got := run(tool, "status"); got != "1 needs input · 1 reply" {
 		t.Fatal(got)
 	}
 	run("tmux", "last-pane", "-t", id)
@@ -467,7 +489,61 @@ func TestLiveTmux(t *testing.T) {
 	capture := func() string { return run("tmux", "capture-pane", "-p", "-t", testPicker) }
 	wait(func() bool {
 		view := capture()
-		return strings.Contains(view, "Approve release?") && strings.Contains(view, "Tests passed") && strings.Contains(view, "Last hook:")
+		return strings.Contains(view, "Approve release?") && strings.Contains(view, "Reply ready") && strings.Contains(view, "Last hook:")
+	})
+	// Drive the inbox, editor and explicit send through the real picker.
+	run("tmux", "send-keys", "-t", testPicker, "i")
+	wait(func() bool {
+		return strings.Contains(capture(), "MuxCrew · Inbox") && !strings.Contains(capture(), "release review")
+	})
+	run("tmux", "send-keys", "-t", testPicker, "i", "j", "H")
+	wait(func() bool { return strings.Contains(capture(), "Since last visit") })
+	run("tmux", "send-keys", "-t", testPicker, "Escape")
+	wait(func() bool { return strings.Contains(capture(), "Pane preview · release review") })
+	run("tmux", "send-keys", "-t", testPicker, "K")
+	wait(func() bool { return run(tool, "status") == "1 needs input · 1 reply" })
+	run("tmux", "send-keys", "-t", testPicker, "x")
+	wait(func() bool { return run(tool, "status") == "1 needs input" })
+	externalEvent("codex", id, `{"hook_event_name":"UserPromptSubmit"}`)
+	run("tmux", "send-keys", "-t", testPicker, "d")
+	wait(func() bool { return strings.Contains(capture(), "Save draft") })
+	const draft = "Check PR #15; keep $HOME literal?"
+	run("tmux", "send-keys", "-t", testPicker, "-l", "--", draft)
+	// F1 opens the reference even inside an editor. A question mark stays in the draft.
+	run("tmux", "send-keys", "-t", testPicker, "F1")
+	wait(func() bool { return strings.Contains(capture(), "All shortcuts") })
+	run("tmux", "send-keys", "-t", testPicker, "Escape")
+	wait(func() bool { return strings.Contains(capture(), draft) && strings.Contains(capture(), "Save draft") })
+	run("tmux", "send-keys", "-t", testPicker, "Enter", "D")
+	wait(func() bool { return strings.Contains(capture(), "Send a saved draft") })
+	if exists(filepath.Join(dir, id)) {
+		t.Fatal("sent a draft to a working agent")
+	}
+	externalEvent("codex", id, `{"hook_event_name":"Stop"}`)
+	wait(func() bool { return strings.Contains(capture(), "Review draft") })
+	run("tmux", "send-keys", "-t", testPicker, "D")
+	wait(func() bool { return strings.Contains(capture(), "Review task in") })
+	run("tmux", "send-keys", "-t", testPicker, "Escape")
+	wait(func() bool { return strings.Contains(capture(), "Pane preview · release review") })
+	if exists(filepath.Join(dir, id)) {
+		t.Fatal("cancel sent the draft")
+	}
+	run("tmux", "send-keys", "-t", testPicker, "D", "Enter")
+	wait(func() bool {
+		return strings.Contains(capture(), "Send in agent") && strings.Contains(capture(), "sample input"+draft)
+	})
+	if exists(filepath.Join(dir, id)) {
+		t.Fatal("staging submitted the user's existing input")
+	}
+	run("tmux", "send-keys", "-t", testPicker, "C-u")
+	run("tmux", "send-keys", "-t", testPicker, "-l", "--", draft)
+	run("tmux", "send-keys", "-t", testPicker, "Enter")
+	wait(func() bool { b, _ := os.ReadFile(filepath.Join(dir, id)); return string(b) == draft })
+	run("tmux", "send-keys", "-t", testPicker, "F12")
+	wait(func() bool { return strings.Contains(capture(), "Pane preview · release review") })
+	run("tmux", "send-keys", "-t", testPicker, "x", "k")
+	wait(func() bool {
+		return run(tool, "status") == "1 needs input" && strings.Contains(capture(), "Pane preview · two")
 	})
 	run("tmux", "send-keys", "-t", testPicker, "R")
 	wait(func() bool { return strings.Contains(capture(), "Rename: two") })
