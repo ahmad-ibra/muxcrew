@@ -17,19 +17,37 @@ next=$(tmux show-options -gqv @muxcrew-next-key)
 tmux bind-key "${next:-a}" run-shell -b "'$quoted' next #{q:client_name}"
 
 # Keep the user's clock/theme and make sourcing this plugin idempotent.
-# The status command emits its own separator only while attention is due.
-segment="#('$quoted' status)"
+# Replace the previous segment in place, including inside a custom theme.
+legacy="#('$quoted' status)"
+segment="#('$quoted' status --bar)"
+budget=36
+
+# Widen status-right to the segment's budget. $1 is the width to treat as
+# already reserved when the current length is not one this plugin set.
+reserve() {
+    length=$(tmux show-options -gv status-right-length)
+    reserved=$1
+    if [ "$(tmux show-options -gqv @muxcrew-status-length)" = "$length" ]; then
+        reserved=$(tmux show-options -gqv @muxcrew-status-budget)
+        reserved=${reserved:-30}
+    fi
+    [ "$reserved" -lt "$budget" ] || return 0
+    length=$((length + budget - reserved))
+    tmux set-option -g status-right-length "$length"
+    tmux set-option -g @muxcrew-status-length "$length"
+    tmux set-option -g @muxcrew-status-budget "$budget"
+}
+
 right=$(tmux show-options -gv status-right)
 case "$right" in
     *"$segment"*) ;;
+    *"$legacy"*)
+        tmux set-option -g status-right "${right%%"$legacy"*}$segment${right#*"$legacy"}"
+        reserve "$budget"
+        ;;
     *)
         tmux set-option -g status-right "$segment$right"
-        length=$(tmux show-options -gv status-right-length)
-        if [ "$(tmux show-options -gqv @muxcrew-status-length)" != "$length" ]; then
-            length=$((length + 30))
-            tmux set-option -g status-right-length "$length"
-            tmux set-option -g @muxcrew-status-length "$length"
-        fi
+        reserve 0
         ;;
 esac
 

@@ -118,7 +118,7 @@ func (v *view) draw() {
 	heading := "MuxCrew"
 	if v.onlyInbox {
 		heading = "MuxCrew · Inbox"
-	} else if label := counts(v.rows, time.Now().UnixNano()); label != "" {
+	} else if label := countAgents(v.rows, time.Now().UnixNano()).inboxLabel(); label != "" {
 		heading += "   Inbox · " + label + "  [i]"
 	}
 	v.line(1, 0, w, heading, accent.Bold(true))

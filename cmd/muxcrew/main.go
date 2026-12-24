@@ -43,11 +43,21 @@ func run(args []string) error {
 			return testNotification()
 		}
 	case "status":
+		if len(args) > 1 && (len(args) != 2 || args[1] != "--bar") {
+			break
+		}
 		rows, err := inventory()
 		if err != nil {
 			return err
 		}
-		if label := counts(rows, time.Now().UnixNano()); label != "" {
+		c := countAgents(rows, time.Now().UnixNano())
+		var label string
+		if len(args) == 2 {
+			label = c.statusBar()
+		} else {
+			label = c.inboxLabel()
+		}
+		if label != "" {
 			fmt.Print(label + "  ")
 		}
 		return nil
@@ -97,7 +107,7 @@ func run(args []string) error {
 			return configureHooks(args[1] == "install")
 		}
 	case "help", "--help", "-h":
-		fmt.Println("muxcrew list | status | next CLIENT | view [client] | notifications test | hooks install | hooks remove")
+		fmt.Println("muxcrew list | status [--bar] | next CLIENT | view [client] | notifications test | hooks install | hooks remove")
 		return nil
 	}
 	return errors.New("unknown arguments (try muxcrew help)")

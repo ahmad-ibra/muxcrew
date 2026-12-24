@@ -190,26 +190,48 @@ func (s server) locked(fn func([]Pane) error) error {
 func (p Pane) inboxReply() bool { return p.State == "Ready" && (!p.Seen || p.Kept) }
 
 func waiting(p Pane, now int64) bool { return p.State == "Needs input" && p.Until <= now }
-func counts(rows []Pane, now int64) string {
-	var input, finished int
+
+type agentCounts struct {
+	total, input, replies, working int
+}
+
+func countAgents(rows []Pane, now int64) agentCounts {
+	c := agentCounts{total: len(rows)}
 	for _, p := range rows {
-		if waiting(p, now) {
-			input++
-		}
-		if p.inboxReply() {
-			finished++
+		switch {
+		case waiting(p, now):
+			c.input++
+		case p.inboxReply():
+			c.replies++
+		case p.State == "Working":
+			c.working++
 		}
 	}
+	return c
+}
+
+func (c agentCounts) statusBar() string {
+	if c.total == 0 {
+		return ""
+	}
+	inbox := fmt.Sprintf("Inbox %d", c.input+c.replies)
+	if c.input > 0 {
+		inbox += fmt.Sprintf(" (%d input)", c.input)
+	}
+	return fmt.Sprintf("%s · %d working", inbox, c.working)
+}
+
+func (c agentCounts) inboxLabel() string {
 	var parts []string
-	if input == 1 {
+	if c.input == 1 {
 		parts = append(parts, "1 needs input")
-	} else if input > 0 {
-		parts = append(parts, fmt.Sprintf("%d need input", input))
+	} else if c.input > 0 {
+		parts = append(parts, fmt.Sprintf("%d need input", c.input))
 	}
-	if finished == 1 {
+	if c.replies == 1 {
 		parts = append(parts, "1 reply")
-	} else if finished > 1 {
-		parts = append(parts, fmt.Sprintf("%d replies", finished))
+	} else if c.replies > 1 {
+		parts = append(parts, fmt.Sprintf("%d replies", c.replies))
 	}
 	return strings.Join(parts, " · ")
 }
