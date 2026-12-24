@@ -163,6 +163,10 @@ func TestActivityDetailsAndIdentity(t *testing.T) {
 	if strings.HasPrefix(a.Detail, "Opened") {
 		t.Fatal("compound command reported as an opened PR", a.Detail)
 	}
+	update(`{"hook_event_name":"PostToolUse","tool_name":"Bash","tool_input":{"command":"gh pr create --fill\necho https://github.com/example/work/pull/9"},"tool_response":{"exit_code":0,"stdout":"https://github.com/example/work/pull/9"}}`)
+	if strings.HasPrefix(a.Detail, "Opened") {
+		t.Fatal("two-line command reported as an opened PR", a.Detail)
+	}
 	if got := (Pane{attention: a}).context(a.LastHook); !strings.HasPrefix(got, "Draft · ") {
 		t.Fatal("working row hides its draft", got)
 	}

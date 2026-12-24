@@ -38,19 +38,27 @@ func relativeTime(stamp, now int64) string {
 	}
 	return t + " ago"
 }
+func (e event) command() string {
+	var args struct{ Command, Cmd string }
+	_ = json.Unmarshal(e.Input, &args)
+	switch strings.TrimPrefix(strings.ToLower(e.Tool), "functions.") {
+	case "bash", "exec_command", "shell_command":
+		if args.Command != "" {
+			return args.Command
+		}
+		return args.Cmd
+	}
+	return ""
+}
 func (e event) operation() string {
 	var args struct {
-		Command, Cmd, FilePath, Path, Pattern, Workdir string
-		File                                           string `json:"file_path"`
+		FilePath, Path, Pattern, Workdir string
+		File                             string `json:"file_path"`
 	}
 	_ = json.Unmarshal(e.Input, &args)
 	switch strings.TrimPrefix(strings.ToLower(e.Tool), "functions.") {
 	case "bash", "exec_command", "shell_command":
-		command := args.Command
-		if command == "" {
-			command = args.Cmd
-		}
-		if command != "" {
+		if command := e.command(); command != "" {
 			if args.Workdir != "" {
 				command += " in " + args.Workdir
 			}
@@ -85,8 +93,9 @@ func (e event) toolOutcome(op string) string {
 		code = result.ExitStatus
 	}
 	// Trust gh output only when nothing else in the command could have produced it.
-	plain := !strings.ContainsAny(op, "|&;<>$`\n")
-	if plain && strings.HasPrefix(op, "gh pr checks ") {
+	command := strings.TrimSpace(e.command())
+	plain := !strings.ContainsAny(command, "|&;<>$`\n\r")
+	if plain && strings.HasPrefix(command, "gh pr checks ") {
 		var checks []struct{ Bucket string }
 		if json.Unmarshal([]byte(result.Stdout), &checks) == nil && len(checks) > 0 {
 			passed, failed, pending := 0, 0, 0
@@ -112,7 +121,7 @@ func (e event) toolOutcome(op string) string {
 			}
 		}
 	}
-	if plain && strings.HasPrefix(op, "gh pr create") && code != nil && *code == 0 {
+	if plain && strings.HasPrefix(command, "gh pr create") && code != nil && *code == 0 {
 		url := strings.TrimSpace(result.Stdout)
 		if match := pullRequestURL.FindString(url); match != "" && match == url {
 			return summary("Opened " + url)

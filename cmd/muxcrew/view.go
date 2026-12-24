@@ -286,6 +286,9 @@ func dashboard(client string) error {
 			screen.Sync()
 		case *tcell.EventKey:
 			if pasting {
+				if v.showKeys {
+					continue
+				}
 				if d := v.inbox; d != nil && d.mode == "draft" && len(d.text) < draftLimit {
 					key := e
 					if e.Key() == tcell.KeyEnter || e.Key() == tcell.KeyTab {

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"github.com/gdamore/tcell/v2"
 	"github.com/mattn/go-runewidth"
+	"strings"
 )
 
 // The primary action sits at the leading edge. Secondary actions are shown
@@ -152,30 +153,64 @@ func (v *view) drawKeys() {
 		{"⌫ / Delete", "Erase previous / next character"}, {"Ctrl-u", "Clear text"}, {"Esc", "Cancel editor"},
 		{"? / F1", "All keys · use F1 while typing"},
 	}
+	const keyEnd = 16
+	stacked := false
+	for _, row := range rows {
+		stacked = stacked || keyEnd+1+runewidth.StringWidth(row.label) > w
+	}
+	type guideLine struct {
+		key, label string
+		x          int
+	}
+	var lines []guideLine
+	for _, row := range rows {
+		switch {
+		case row.key == "":
+			lines = append(lines, guideLine{"", row.label, 1})
+		case stacked:
+			lines = append(lines, guideLine{key: row.key})
+			for _, text := range wrapText(row.label, max(1, w-4)) {
+				lines = append(lines, guideLine{"", text, 4})
+			}
+		default:
+			lines = append(lines, guideLine{row.key, row.label, keyEnd + 1})
+		}
+	}
 	visible := max(1, h-4)
-	v.keysOffset = min(v.keysOffset, max(0, len(rows)-visible))
+	v.keysOffset = min(v.keysOffset, max(0, len(lines)-visible))
 	v.line(1, 0, w, "All shortcuts", pickerAccent.Bold(true))
-	rangeLabel := fmt.Sprintf("%d–%d / %d", v.keysOffset+1, min(len(rows), v.keysOffset+visible), len(rows))
+	rangeLabel := fmt.Sprintf("%d–%d / %d", v.keysOffset+1, min(len(lines), v.keysOffset+visible), len(lines))
 	if w > 32 {
 		v.line(w-runewidth.StringWidth(rangeLabel)-1, 0, w, rangeLabel, footerText)
 	}
-	keyEnd := min(16, max(7, w/3))
-	for i, row := range rows[v.keysOffset:] {
-		if i >= visible {
-			break
+	for i, line := range lines[v.keysOffset:min(len(lines), v.keysOffset+visible)] {
+		style := footerText
+		if line.x == 1 {
+			style = pickerAccent.Bold(true)
 		}
-		if row.key == "" {
-			v.line(1, i+2, w, row.label, pickerAccent.Bold(true))
-			continue
-		}
-		v.line(2, i+2, keyEnd, row.key, tcell.StyleDefault.Bold(true))
-		v.line(keyEnd+1, i+2, w, row.label, footerText)
+		v.line(2, i+2, w, line.key, tcell.StyleDefault.Bold(true))
+		v.line(line.x, i+2, w, line.label, style)
 	}
 	var hints []shortcut
-	if len(rows) > visible {
+	if len(lines) > visible {
 		hints = []shortcut{{"j/k", "Scroll"}}
 	}
 	v.actionBar(shortcut{}, shortcut{"Esc", "Back"}, false, hints...)
 	s.HideCursor()
 	s.Show()
+}
+
+func wrapText(s string, width int) []string {
+	var lines []string
+	line := ""
+	for _, word := range strings.Fields(s) {
+		if line != "" && runewidth.StringWidth(line+" "+word) > width {
+			lines, line = append(lines, line), ""
+		}
+		if line != "" {
+			line += " "
+		}
+		line += word
+	}
+	return append(lines, line)
 }

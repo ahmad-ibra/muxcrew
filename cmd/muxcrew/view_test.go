@@ -217,3 +217,34 @@ func TestShortcutGuideIncludesActionsWithoutAnAgent(t *testing.T) {
 		}
 	}
 }
+
+func TestShortcutGuideWrapsAtNarrowWidths(t *testing.T) {
+	for _, width := range []int{16, 32} {
+		s := tcell.NewSimulationScreen("UTF-8")
+		if err := s.Init(); err != nil {
+			t.Fatal(err)
+		}
+		s.SetSize(width, 12)
+		v := view{screen: s, nextKey: "n"}
+		var guide []string
+		for offset := 0; offset < 400; offset += 8 {
+			v.keysOffset = offset
+			v.drawKeys()
+			for y := 2; y < 10; y++ {
+				var line strings.Builder
+				for x := 0; x < width; x++ {
+					r, _, _, _ := s.GetContent(x, y)
+					line.WriteRune(r)
+				}
+				guide = append(guide, strings.TrimSpace(line.String()))
+			}
+		}
+		s.Fini()
+		text := strings.Join(strings.Fields(strings.Join(guide, " ")), " ")
+		for _, want := range []string{"Prefix n", "←→ / Home/End", "hjkl / arrows", "Snooze a request for 10 / 30 minutes", "Open reviewed draft in composer", "Return after editing or sending in agent"} {
+			if !strings.Contains(text, want) {
+				t.Errorf("width %d: guide clips %q", width, want)
+			}
+		}
+	}
+}
