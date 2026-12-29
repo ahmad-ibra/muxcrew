@@ -184,9 +184,10 @@ func resetLabel(t time.Time) string {
 }
 
 type usageLine struct {
-	label   string
-	text    string
-	heading bool
+	label       string
+	text        string
+	heading     bool
+	usedPercent *float64
 }
 
 func (u *usageView) lines(now time.Time) []usageLine {
@@ -232,6 +233,10 @@ func (u *usageView) lines(now time.Time) []usageLine {
 				}
 				if b.ResetsAt.IsZero() || b.ResetsAt.After(now) {
 					metric(label, fmt.Sprintf("%s of %s used", amount(*b.Used, b.CurrencyCode), amount(*b.Limit, b.CurrencyCode)))
+					percent := (*b.Used / *b.Limit) * 100
+					if !math.IsInf(percent, 0) {
+						lines = append(lines, usageLine{usedPercent: &percent})
+					}
 					metric("Remaining", amount(math.Max(0, *b.Limit-*b.Used), b.CurrencyCode)+resetLabel(b.ResetsAt))
 					shown = true
 				}
@@ -250,6 +255,7 @@ func (u *usageView) lines(now time.Time) []usageLine {
 					label = fmt.Sprintf("%d-minute limit", w.WindowMinutes)
 				}
 				metric(label, fmt.Sprintf("%.1f%% remaining%s", 100-*w.UsedPercent, resetLabel(w.ResetsAt)))
+				lines = append(lines, usageLine{usedPercent: w.UsedPercent})
 				shown = true
 			}
 		}
@@ -272,6 +278,32 @@ func (u *usageView) lines(now time.Time) []usageLine {
 	return lines
 }
 
+// Keep the percentage readable even when only a few terminal columns are available.
+func (v *view) drawUtilization(x, y, limit int, percent float64) {
+	label := fmt.Sprintf("%.1f%% used", percent)
+	style := pickerAccent
+	switch {
+	case percent >= 90:
+		style = style.Foreground(tcell.NewHexColor(0xff927d))
+	case percent >= 75:
+		style = style.Foreground(tcell.NewHexColor(0xffcb75))
+	}
+	width := min(20, limit-x-len(label)-2)
+	if width >= 4 {
+		// Use eighth-blocks so small changes are visible even on narrow screens.
+		eighths := int(math.Round(math.Min(percent, 100) * float64(width) * 8 / 100))
+		whole, fraction := eighths/8, eighths%8
+		v.line(x, y, limit, strings.Repeat("░", width), footerText)
+		fill := strings.Repeat("█", whole)
+		if fraction != 0 {
+			fill += string([]rune(" ▏▎▍▌▋▊▉")[fraction])
+		}
+		v.line(x, y, limit, fill, style)
+		x += width + 2
+	}
+	v.line(x, y, limit, label, style.Bold(true))
+}
+
 func (v *view) drawUsage() {
 	s := v.screen
 	s.Clear()
@@ -280,6 +312,10 @@ func (v *view) drawUsage() {
 	var lines []usageLine
 	const valueColumn = 29
 	for _, l := range u.lines(time.Now()) {
+		if l.usedPercent != nil {
+			lines = append(lines, l)
+			continue
+		}
 		width := max(1, w-3)
 		label := l.label
 		if label != "" {
@@ -307,6 +343,14 @@ func (v *view) drawUsage() {
 	u.offset = min(u.offset, max(0, len(lines)-height))
 	v.line(1, 0, w, "MuxCrew · Usage", pickerAccent.Bold(true))
 	for i, l := range lines[u.offset:min(len(lines), u.offset+height)] {
+		if l.usedPercent != nil {
+			start := 1
+			if w >= 60 {
+				start = valueColumn
+			}
+			v.drawUtilization(start, i+2, w-1, *l.usedPercent)
+			continue
+		}
 		style := tcell.StyleDefault
 		if l.heading {
 			style = pickerAccent.Bold(true)

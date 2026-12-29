@@ -60,7 +60,7 @@ The [tmux status bar](docs/status-bar.png) shows **Inbox 3 (1 input) · 2 workin
 
 ## Token usage and spend
 
-Press **prefix + g**, then **u** to open the [usage view](docs/usage.png). Each provider shows local tokens and estimated API cost over the last 30 days, alongside account limits in the units the provider reports. A subscription or enterprise plan can report a percentage, credits or a dollar cap. Local cost estimates may differ from your bill. Missing data shows as unavailable.
+Press **prefix + g**, then **u** to open the [usage view](docs/usage.png). Each provider shows local tokens and estimated API cost over the last 30 days, alongside account limits in the units the provider reports. Each current budget or quota window has a bar showing the percentage used. Balances and local totals without a reported limit show their amounts only. Local cost estimates may differ from your bill. Missing data shows as unavailable.
 
 Usage requires the optional [CodexBar CLI](https://github.com/steipete/CodexBar/blob/main/docs/cli.md). Install it with `brew tap steipete/tap` and `brew install --formula steipete/tap/codexbar`, or put the CLI release on your PATH. MuxCrew reads the local native-agent history and asks the signed-in CLIs for limits through CodexBar when you open Usage or press **r**. **Esc** returns to the picker.
 
