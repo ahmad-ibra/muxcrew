@@ -83,7 +83,7 @@ func (v *view) pickerActions() (shortcut, []shortcut) {
 		inbox.label = "All agents"
 	}
 	if v.selected >= len(v.rows) {
-		return shortcut{"S", "Resume agents"}, []shortcut{inbox}
+		return shortcut{"S", "Resume agents"}, []shortcut{inbox, {"u", "Usage"}}
 	}
 	if v.previewLines != nil {
 		return shortcut{"Tab", "Live view"}, []shortcut{{"hjkl", "Scroll"}, {"Enter", "Jump"}}
@@ -100,7 +100,7 @@ func (v *view) pickerActions() (shortcut, []shortcut) {
 	case p.State == "Ready":
 		action = shortcut{"K", "Keep reply"}
 	}
-	return shortcut{"Enter", "Jump"}, []shortcut{action, inbox, {"j/k", "Select"}}
+	return shortcut{"Enter", "Jump"}, []shortcut{action, inbox, {"u", "Usage"}, {"j/k", "Select"}}
 }
 
 func (v *view) pickerFooter(now int64) {
@@ -142,6 +142,7 @@ func (v *view) drawKeys() {
 		{"i", "Inbox / all agents"}, {"K", "Keep or release a ready reply"}, {"x", "Dismiss a ready reply"},
 		{"s → 1/2", "Snooze a request for 10 / 30 minutes"},
 		{"", "Tasks and activity"},
+		{"u", "Provider token usage, spend and limits · r refreshes"},
 		{"d", "Edit next task · Enter saves"}, {"D", "Review draft when ready or idle"},
 		{"Enter", "Open reviewed draft in composer"}, {"F12", "Return after editing or sending in agent"},
 		{"H", "Activity since last visit"}, {"j/k or ↑↓", "Scroll activity or draft review"},
