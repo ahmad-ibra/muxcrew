@@ -4,7 +4,9 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -64,6 +66,36 @@ func TestUsageCanCloseWhileFetching(t *testing.T) {
 			}
 		case <-time.After(4 * time.Second):
 			t.Fatal("closing Usage left the request running")
+		}
+	}
+}
+
+func TestUsageCancelStopsHelperChildren(t *testing.T) {
+	dir := t.TempDir()
+	pidFile := filepath.Join(dir, "child.pid")
+	script := "#!/bin/sh\n/bin/sleep 30 &\necho $! > " + pidFile + "\nwait\n"
+	if err := os.WriteFile(filepath.Join(dir, "codexbar"), []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan usageReport, 1)
+	go func() { done <- readUsage(ctx, filepath.Join(dir, "codexbar"), "usage", "claude") }()
+	var pid int
+	for deadline := time.Now().Add(4 * time.Second); pid == 0; time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("helper never started its child")
+		}
+		data, _ := os.ReadFile(pidFile)
+		pid, _ = strconv.Atoi(strings.TrimSpace(string(data)))
+	}
+	cancel()
+	if r := <-done; r.err == nil {
+		t.Error("cancelled request succeeded")
+	}
+	for deadline := time.Now().Add(4 * time.Second); syscall.Kill(pid, 0) == nil; time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			syscall.Kill(pid, syscall.SIGKILL)
+			t.Fatal("cancelling Usage left the helper's child running")
 		}
 	}
 }
