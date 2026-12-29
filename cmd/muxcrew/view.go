@@ -33,6 +33,7 @@ type view struct {
 	resume                   *resumeDialog
 	rename                   *renameEditor
 	inbox                    *inboxDialog
+	usage                    *usageView
 }
 
 func (v *view) line(x, y, limit int, s string, style tcell.Style) {
@@ -87,6 +88,10 @@ func (v *view) selectPane(id string) bool {
 func (v *view) draw() {
 	if v.showKeys {
 		v.drawKeys()
+		return
+	}
+	if v.usage != nil {
+		v.drawUsage()
 		return
 	}
 	if v.inbox != nil {
@@ -278,6 +283,14 @@ func dashboard(client string) error {
 			pasting = e.Start()
 			continue
 		case *tcell.EventInterrupt:
+			if v.usage != nil {
+				v.usage.poll()
+				v.usage.frame++
+				if !v.showKeys {
+					v.draw()
+				}
+				continue
+			}
 			if v.resume != nil || v.showKeys || v.inbox != nil {
 				continue
 			}
@@ -319,6 +332,22 @@ func dashboard(client string) error {
 			if e.Key() == tcell.KeyF1 || e.Rune() == '?' && !editing {
 				v.showKeys = true
 				v.keysOffset = 0
+				v.draw()
+				continue
+			}
+			if v.usage != nil {
+				switch {
+				case e.Key() == tcell.KeyEscape || e.Key() == tcell.KeyCtrlC || e.Rune() == 'q' || e.Rune() == 'u':
+					v.usage.close()
+					v.usage = nil
+					v.refresh()
+				case e.Rune() == 'r':
+					v.openUsage()
+				case e.Rune() == 'j' || e.Key() == tcell.KeyDown:
+					v.usage.offset++
+				case e.Rune() == 'k' || e.Key() == tcell.KeyUp:
+					v.usage.offset = max(0, v.usage.offset-1)
+				}
 				v.draw()
 				continue
 			}
@@ -415,6 +444,8 @@ func dashboard(client string) error {
 				}
 			case tcell.KeyRune:
 				switch r := e.Rune(); {
+				case r == 'u':
+					v.openUsage()
 				case r == 'i':
 					v.onlyInbox = !v.onlyInbox
 					v.resetPreview()

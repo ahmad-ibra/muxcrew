@@ -40,6 +40,7 @@ The footer shows the most relevant actions for the selected agent. Press **?** f
 | R | Rename the window and the selected agent conversation. Ctrl-u clears, Esc cancels editing, Enter saves. |
 | S, then Enter | Resume saved agents in their restored panes. Esc cancels. |
 | s, then 1 or 2 | Snooze an input request for 10 or 30 minutes. |
+| u | Open provider usage, token spend and remaining plan limits. |
 | i | Toggle between the inbox and all agents. |
 | K / x | Keep a ready reply for later / dismiss it. |
 | H | Show recent activity since your last visit, followed by earlier events. |
@@ -56,6 +57,12 @@ With tmux-resurrect, save the layout as usual. tmux-continuum autosaves also inc
 Details shows the command, file, or question behind a hook. After a turn it favors a follow-up question, a PR link, or an observed tool result. **H** shows up to 16 recent events. History and drafts stay in the live tmux pane and belong to its current agent.
 
 The [tmux status bar](docs/status-bar.png) shows **Inbox 3 (1 input) · 2 working** when one agent needs an answer, two replies are waiting, and two agents are running. Press **prefix + a** for the next inbox item. An empty inbox shows **Inbox 0** while agents are present. The segment disappears when there are no agents. A reply arriving while you’re away stays unread, even in the active pane. Visiting the pane or pressing **x** clears the reply from the inbox. **K** keeps it there through visits until you dismiss it or start the next turn. Input requests stay until answered or snoozed. Set `@muxcrew-next-key` before loading the plugin to change the jump key.
+
+## Token usage and spend
+
+Press **prefix + g**, then **u** to open the [usage view](docs/usage.png). Each provider shows local tokens and estimated API cost over the last 30 days, alongside account limits in the units the provider reports. A subscription or enterprise plan can report a percentage, credits or a dollar cap. Local cost estimates may differ from your bill. Missing data shows as unavailable.
+
+Usage requires the optional [CodexBar CLI](https://github.com/steipete/CodexBar/blob/main/docs/cli.md). Install it with `brew tap steipete/tap` and `brew install --formula steipete/tap/codexbar`, or put the CLI release on your PATH. MuxCrew reads the local native-agent history and asks the signed-in CLIs for limits through CodexBar when you open Usage or press **r**. **Esc** returns to the picker.
 
 ## Agent states and alerts
 
