@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -9,6 +10,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/gdamore/tcell/v2"
 )
 
 func TestUsageReports(t *testing.T) {
@@ -97,5 +100,55 @@ func TestUsageCancelStopsHelperChildren(t *testing.T) {
 			syscall.Kill(pid, syscall.SIGKILL)
 			t.Fatal("cancelling Usage left the helper's child running")
 		}
+	}
+}
+
+func TestUsageScreenUtilization(t *testing.T) {
+	screen := tcell.NewSimulationScreen("UTF-8")
+	if err := screen.Init(); err != nil {
+		t.Fatal(err)
+	}
+	defer screen.Fini()
+	for _, tc := range []struct {
+		name, limits, want string
+		width              int
+	}{
+		{"credit budget", `{"usage":{"providerCost":{"used":50,"limit":200,"currencyCode":"credits"}}}`, strings.Repeat("█", 5) + strings.Repeat("░", 15) + "  25.0% used", 80},
+		{"over budget", `{"usage":{"providerCost":{"used":125,"limit":100,"currencyCode":"USD"}}}`, strings.Repeat("█", 20) + "  125.0% used", 80},
+		{"unused quota", `{"usage":{"primary":{"usedPercent":0}}}`, strings.Repeat("░", 20) + "  0.0% used", 48},
+		{"fractional quota", `{"usage":{"secondary":{"usedPercent":12.5}}}`, "██▌" + strings.Repeat("░", 17) + "  12.5% used", 50},
+		{"compact", `{"usage":{"tertiary":{"usedPercent":100}}}`, "███████  100.0% used", 22},
+		{"label only", `{"usage":{"primary":{"usedPercent":75}}}`, "75.0% used", 15},
+		{"balance only", `{"credits":{"remaining":20,"balanceReadSucceeded":true}}`, "", 80},
+		{"expired quota", `{"usage":{"primary":{"usedPercent":30,"resetsAt":"2001-01-01T00:00:00Z"}}}`, "", 80},
+		{"zero cap", `{"usage":{"providerCost":{"used":0,"limit":0,"currencyCode":"tokens"}}}`, "", 80},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var row providerUsage
+			if err := json.Unmarshal([]byte(tc.limits), &row); err != nil {
+				t.Fatal(err)
+			}
+			row.Provider = "claude"
+			u := usageView{limits: map[string]*usageReport{"claude": {rows: []providerUsage{row}}}}
+			screen.SetSize(tc.width, 45)
+			v := view{usage: &u, screen: screen}
+			v.drawUsage()
+			var rendered strings.Builder
+			for y := 0; y < 45; y++ {
+				for x := 0; x < tc.width; x++ {
+					r, _, _, _ := screen.GetContent(x, y)
+					rendered.WriteRune(r)
+				}
+				rendered.WriteByte('\n')
+			}
+			got := rendered.String()
+			if tc.want == "" {
+				if strings.Contains(got, "% used") || strings.ContainsAny(got, "█░") {
+					t.Errorf("unexpected meter:\n%s", got)
+				}
+			} else if !strings.Contains(got, tc.want) || strings.Count(got, "% used") != 1 {
+				t.Errorf("want one meter containing %q:\n%s", tc.want, got)
+			}
+		})
 	}
 }
